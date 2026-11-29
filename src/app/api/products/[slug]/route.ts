@@ -70,7 +70,7 @@ export async function GET(
 
   const excludeIds = siblings.map((s) => s.id);
 
-  // Pull similar products (same brand & category first, then same category by closest price)
+  // 1. Similar Products (same category, same brand first, closest price)
   const candidates = await prisma.product.findMany({
     where: {
       isActive: true,
@@ -92,5 +92,60 @@ export async function GET(
     })
     .slice(0, 4);
 
-  return NextResponse.json({ product, colorOptions, similarProducts });
+  // 2. Relative Add-Ons (Smart Watches, Earbuds/AirPods, Controllers, Speakers)
+  let addOnCategories = ['Apple Watches', 'Headsets & Audio', 'Speakers'];
+  if (product.category === 'Gaming (PS5)') {
+    addOnCategories = ['Gaming (PS5)', 'Headsets & Audio', 'Speakers'];
+  } else if (product.category === 'Apple Watches') {
+    addOnCategories = ['Headsets & Audio', 'Speakers'];
+  } else if (product.category === 'Speakers' || product.category === 'Headsets & Audio') {
+    addOnCategories = ['Apple Watches', 'Headsets & Audio', 'Speakers'];
+  }
+
+  const rawAddOns = await prisma.product.findMany({
+    where: {
+      isActive: true,
+      stockCount: { gt: 0 },
+      id: { notIn: excludeIds },
+      category: { in: addOnCategories },
+    },
+    take: 20,
+  });
+
+  // Prioritize same brand (e.g. Apple Watch & AirPods for iPhone; Galaxy Watch for Samsung; Controller for PS5)
+  const sortedAddOns = rawAddOns.sort((a, b) => {
+    if (product.category === 'Gaming (PS5)') {
+      const isPadA = a.name.toLowerCase().includes('controller') ? 0 : 1;
+      const isPadB = b.name.toLowerCase().includes('controller') ? 0 : 1;
+      if (isPadA !== isPadB) return isPadA - isPadB;
+    }
+    const brandMatchA = a.brand.toLowerCase() === product.brand.toLowerCase() ? 0 : 1;
+    const brandMatchB = b.brand.toLowerCase() === product.brand.toLowerCase() ? 0 : 1;
+    if (brandMatchA !== brandMatchB) return brandMatchA - brandMatchB;
+    return a.priceKobo - b.priceKobo;
+  });
+
+  // Pick up to 3 diverse add-ons (1 watch, 1 earbud/headset, 1 speaker/pad where available)
+  const recommendedAddOns: typeof sortedAddOns = [];
+  const seenCategories = new Set<string>();
+  for (const item of sortedAddOns) {
+    if (!seenCategories.has(item.category)) {
+      recommendedAddOns.push(item);
+      seenCategories.add(item.category);
+    }
+    if (recommendedAddOns.length === 3) break;
+  }
+  for (const item of sortedAddOns) {
+    if (recommendedAddOns.length === 3) break;
+    if (!recommendedAddOns.some((x) => x.id === item.id)) {
+      recommendedAddOns.push(item);
+    }
+  }
+
+  return NextResponse.json({
+    product,
+    colorOptions,
+    similarProducts,
+    recommendedAddOns,
+  });
 }
