@@ -188,7 +188,7 @@ export default async function StorefrontHome() {
             },
             {
               icon: RotateCcw,
-              title: 'Money Return Policy',
+              title: '100% Guarantee',
               desc: 'Transparent warranty & easy return coverage.',
             },
             {
