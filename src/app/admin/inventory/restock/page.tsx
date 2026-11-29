@@ -16,12 +16,13 @@ import {
 import { GADGET_CATEGORIES, STORAGE_TIERS } from '@/lib/categories';
 
 interface SearchSuggestion {
-  source: 'LOCAL_CACHE' | 'TECHSPECS' | 'MOBILEAPI' | 'AI_FALLBACK';
+  source: 'LOCAL_CACHE' | 'AI_FALLBACK';
   externalId: string;
   slug: string;
   brand: string;
   modelName: string;
   thumbnail?: string;
+  rawQuery?: string;
 }
 
 interface OfficialColor {
@@ -36,7 +37,11 @@ interface MasterDevice {
   brand: string;
   modelName: string;
   category?: string;
+  specsJson?: Record<string, string>;
   officialColors: OfficialColor[];
+  detectedStorage?: string;
+  detectedColor?: string;
+  description?: string;
 }
 
 const CONDITION_OPTIONS = [
@@ -51,6 +56,15 @@ export default function QuickRestockPage() {
   const [searching, setSearching] = useState(false);
   const [hydrating, setHydrating] = useState(false);
   const [device, setDevice] = useState<MasterDevice | null>(null);
+
+  const [productName, setProductName] = useState('');
+  const [description, setDescription] = useState('');
+  const [specs, setSpecs] = useState<Record<string, string>>({
+    Chip: 'Flagship Processor',
+    Display: 'Super Retina / OLED',
+    Camera: 'Pro Multi-Lens System',
+    Battery: 'All-Day Fast Charge',
+  });
 
   const [selectedColors, setSelectedColors] = useState<OfficialColor[]>([]);
   const [customColorName, setCustomColorName] = useState('');
@@ -88,7 +102,7 @@ export default function QuickRestockPage() {
       } finally {
         setSearching(false);
       }
-    }, 300);
+    }, 250);
 
     return () => clearTimeout(timer);
   }, [query, device]);
@@ -103,7 +117,10 @@ export default function QuickRestockPage() {
       const res = await fetch('/api/admin/catalog/hydrate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(suggestion),
+        body: JSON.stringify({
+          ...suggestion,
+          rawQuery: suggestion.rawQuery || query,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not load device');
@@ -114,15 +131,33 @@ export default function QuickRestockPage() {
       };
 
       setDevice(hydrated);
-      setQuery(hydrated.modelName);
-      if (hydrated.category) setCategory(hydrated.category);
-
-      setSelectedColors(hydrated.officialColors.slice(0, 1));
-      const initialQtys: Record<string, number> = {};
-      if (hydrated.officialColors[0]) {
-        initialQtys[hydrated.officialColors[0].name] = 1;
+      setProductName(hydrated.modelName);
+      setDescription(
+        hydrated.description ||
+          `${hydrated.modelName} — verified device in clean condition with quality check.`
+      );
+      if (hydrated.specsJson && typeof hydrated.specsJson === 'object') {
+        setSpecs(hydrated.specsJson);
       }
-      setColorQtys(initialQtys);
+      if (hydrated.category) setCategory(hydrated.category);
+      if (hydrated.detectedStorage) setStorage(hydrated.detectedStorage);
+
+      const matchedColor = hydrated.detectedColor
+        ? hydrated.officialColors.find(
+            (c) => c.name.toLowerCase() === hydrated.detectedColor?.toLowerCase()
+          )
+        : null;
+
+      const initialColor =
+        matchedColor ||
+        hydrated.officialColors[0] || {
+          name: hydrated.detectedColor || 'Black',
+          hex: '#18181B',
+          imageUrl: '/showcase/apple-iphone-18-pro-max.png',
+        };
+
+      setSelectedColors([initialColor]);
+      setColorQtys({ [initialColor.name]: 1 });
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Hydration failed');
     } finally {
@@ -157,7 +192,9 @@ export default function QuickRestockPage() {
     const newColor: OfficialColor = {
       name: clean,
       hex: '#A1A1AA',
-      imageUrl: device.officialColors[0]?.imageUrl || '',
+      imageUrl:
+        device.officialColors[0]?.imageUrl ||
+        '/showcase/apple-iphone-18-pro-max.png',
     };
     setSelectedColors((prev) => [...prev, newColor]);
     setColorQtys((prev) => ({ ...prev, [clean]: 1 }));
@@ -200,6 +237,11 @@ export default function QuickRestockPage() {
   };
 
   const totalUnits = Object.values(colorQtys).reduce((sum, n) => sum + n, 0);
+  const previewImage =
+    customPhotoUrl ||
+    selectedColors[0]?.imageUrl ||
+    device?.officialColors[0]?.imageUrl ||
+    '/showcase/apple-iphone-18-pro-max.png';
 
   const handleSaveStock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,7 +263,7 @@ export default function QuickRestockPage() {
     try {
       const colorStocks = selectedColors.map((c) => ({
         colorName: c.name,
-        imageUrl: c.imageUrl,
+        imageUrl: c.imageUrl || previewImage,
         qty: colorQtys[c.name] || 0,
       }));
 
@@ -230,12 +272,15 @@ export default function QuickRestockPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           masterDeviceId: device.id,
+          customTitle: productName.trim() || device.modelName,
+          customDescription: description.trim(),
+          customSpecs: specs,
           category,
           condition,
           storage,
           priceNgn: Number(priceNgn),
           batteryHealth: batteryHealth ? Number(batteryHealth) : undefined,
-          customPhotoUrl: customPhotoUrl || undefined,
+          customPhotoUrl: previewImage,
           colorStocks,
         }),
       });
@@ -244,11 +289,13 @@ export default function QuickRestockPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to save stock');
 
       setSuccessMsg(
-        `Added ${totalUnits} unit(s) of ${device.modelName} (${storage}) across ${data.count} color(s) to live stock!`
+        `Created & stocked ${totalUnits} unit(s) of ${productName || device.modelName} (${storage}) across ${data.count} color(s)!`
       );
 
       setDevice(null);
       setQuery('');
+      setProductName('');
+      setDescription('');
       setPriceNgn('');
       setBatteryHealth('');
       setCustomPhotoUrl('');
@@ -264,20 +311,20 @@ export default function QuickRestockPage() {
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-zinc-950 p-4 sm:p-8">
-      <div className="max-w-2xl mx-auto space-y-6">
+      <div className="max-w-3xl mx-auto space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
             <p className="text-xs font-extrabold uppercase tracking-widest text-[#B89225]">
               Auto-Hydrated Inventory
             </p>
-            <h1 className="text-2xl font-extrabold mt-0.5">Quick Restock</h1>
+            <h1 className="text-2xl font-extrabold mt-0.5">Quick Restock &amp; Create</h1>
           </div>
           <Link
-            href="/admin/orders"
+            href="/admin/inventory"
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white hover:border-black text-xs font-bold px-3.5 py-2 transition"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Orders
+            Inventory
           </Link>
         </div>
 
@@ -293,7 +340,7 @@ export default function QuickRestockPage() {
               <CheckCircle2 className="w-5 h-5 shrink-0" />
               {successMsg}
             </span>
-            <Link href="/" className="underline text-xs text-white shrink-0">
+            <Link href="/shop" className="underline text-xs text-white shrink-0">
               View Store →
             </Link>
           </div>
@@ -302,7 +349,7 @@ export default function QuickRestockPage() {
         <div className="rounded-3xl bg-white border border-zinc-200 p-6 space-y-3 shadow-sm">
           <div className="flex items-center justify-between">
             <label className="text-sm font-extrabold">
-              1. Type Phone, Laptop, Headset or Gadget Name
+              1. Type Device, Color &amp; Storage
             </label>
             {device && (
               <button
@@ -321,25 +368,61 @@ export default function QuickRestockPage() {
             )}
           </div>
 
-          <div className="relative">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              disabled={Boolean(device) || hydrating}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="e.g. iPhone 18 Pro Max, MacBook Pro M6, Ray-Ban Meta, PS5 Pro..."
-              className="w-full rounded-xl border border-zinc-300 pl-10 pr-4 py-3 text-sm font-semibold disabled:bg-zinc-100"
-            />
+          <div className="relative flex gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                disabled={Boolean(device) || hydrating}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && query.trim().length >= 2 && !device) {
+                    e.preventDefault();
+                    handleSelectDevice({
+                      source: 'AI_FALLBACK',
+                      externalId: `custom-${Date.now()}`,
+                      slug: query.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+                      brand: 'Apple',
+                      modelName: query.trim(),
+                      rawQuery: query.trim(),
+                    });
+                  }
+                }}
+                placeholder="e.g. Iphone 18 black 128gb, Galaxy S26 Ultra, PS5 Pro..."
+                className="w-full rounded-xl border border-zinc-300 pl-10 pr-4 py-3 text-sm font-semibold disabled:bg-zinc-100"
+              />
+            </div>
+
+            {!device && query.trim().length >= 2 && (
+              <button
+                type="button"
+                disabled={hydrating}
+                onClick={() =>
+                  handleSelectDevice({
+                    source: 'AI_FALLBACK',
+                    externalId: `custom-${Date.now()}`,
+                    slug: query.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+                    brand: 'Apple',
+                    modelName: query.trim(),
+                    rawQuery: query.trim(),
+                  })
+                }
+                className="rounded-xl bg-black text-[#F5C518] text-xs font-extrabold px-4 py-3 shrink-0 hover:bg-zinc-900 transition cursor-pointer"
+              >
+                Load Device
+              </button>
+            )}
+
             {(searching || hydrating) && (
-              <Loader2 className="w-4 h-4 text-[#B89225] animate-spin absolute right-3.5 top-1/2 -translate-y-1/2" />
+              <Loader2 className="w-4 h-4 text-[#B89225] animate-spin self-center shrink-0" />
             )}
           </div>
 
           {hydrating && (
             <p className="text-xs font-bold text-[#B89225] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 animate-pulse" />
-              Pulling official specs &amp; color renders into your catalog...
+              Pulling transparent render, specs, description, color &amp; storage...
             </p>
           )}
 
@@ -357,7 +440,7 @@ export default function QuickRestockPage() {
                       <img
                         src={s.thumbnail}
                         alt={s.modelName}
-                        className="w-9 h-9 rounded-lg object-contain bg-white"
+                        className="w-10 h-10 rounded-lg object-contain bg-white"
                       />
                     )}
                     <div>
@@ -368,7 +451,7 @@ export default function QuickRestockPage() {
                     </div>
                   </div>
                   <span className="rounded-full bg-black text-[#F5C518] text-[10px] font-bold px-2.5 py-0.5">
-                    {s.source === 'LOCAL_CACHE' ? 'In Vault' : 'Auto-Fetch'}
+                    {s.source === 'LOCAL_CACHE' ? 'In Vault' : 'Generate'}
                   </span>
                 </button>
               ))}
@@ -378,10 +461,79 @@ export default function QuickRestockPage() {
 
         {device && (
           <form onSubmit={handleSaveStock} className="space-y-6">
+            {/* Device Preview Card: Transparent Image, Name, Description & Specs */}
+            <div className="rounded-3xl bg-white border border-zinc-200 p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-start shadow-sm">
+              <div className="md:col-span-5 flex flex-col items-center justify-center bg-white rounded-2xl border border-neutral-100 p-4 min-h-[210px]">
+                <img
+                  src={previewImage}
+                  alt={productName || device.modelName}
+                  className="max-h-44 w-auto object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.12)]"
+                />
+                <label className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-zinc-300 hover:border-black px-3 py-1.5 text-[11px] font-bold cursor-pointer transition">
+                  {uploadingPhoto ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Camera className="w-3 h-3" />
+                  )}
+                  {customPhotoUrl ? 'Custom Photo Set ✓' : 'Replace Photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleCustomPhoto}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="md:col-span-7 space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">
+                    Product Name
+                  </label>
+                  <input
+                    required
+                    value={productName}
+                    onChange={(e) => setProductName(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-300 px-3.5 py-2 text-sm font-extrabold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">
+                    Description
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-300 px-3.5 py-2 text-xs font-medium"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {Object.entries(specs).map(([k, v]) => (
+                    <div key={k} className="rounded-xl bg-zinc-50 p-2">
+                      <label className="block text-[10px] font-bold text-zinc-400">
+                        {k}
+                      </label>
+                      <input
+                        value={v}
+                        onChange={(e) =>
+                          setSpecs((prev) => ({ ...prev, [k]: e.target.value }))
+                        }
+                        className="w-full bg-transparent text-xs font-bold text-zinc-900 focus:outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Color & Quantity */}
             <div className="rounded-3xl bg-white border border-zinc-200 p-6 space-y-4 shadow-sm">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-extrabold">
-                  2. Which Color Option(s) Do You Want to Add?
+                  2. Colors &amp; Quantities
                 </h2>
                 <span className="rounded-full bg-black text-[#F5C518] text-xs font-extrabold px-3 py-1">
                   Total: {totalUnits} pcs
@@ -419,7 +571,7 @@ export default function QuickRestockPage() {
                   type="text"
                   value={customColorName}
                   onChange={(e) => setCustomColorName(e.target.value)}
-                  placeholder="Other color? Type e.g. Desert Gold"
+                  placeholder="Custom color (e.g. Desert Gold)"
                   className="flex-1 rounded-xl border border-zinc-300 px-3 py-2 text-xs font-semibold"
                 />
                 <button
@@ -440,18 +592,11 @@ export default function QuickRestockPage() {
                       className="rounded-2xl border border-black bg-black text-white p-3.5 flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        {c.imageUrl ? (
-                          <img
-                            src={c.imageUrl}
-                            alt={c.name}
-                            className="w-9 h-9 rounded-lg object-contain bg-white p-0.5 shrink-0"
-                          />
-                        ) : (
-                          <span
-                            className="w-6 h-6 rounded-full border border-zinc-300 shrink-0"
-                            style={{ backgroundColor: c.hex }}
-                          />
-                        )}
+                        <img
+                          src={c.imageUrl || previewImage}
+                          alt={c.name}
+                          className="w-9 h-9 rounded-lg object-contain bg-white p-0.5 shrink-0"
+                        />
                         <span className="text-xs font-bold truncate">
                           {c.name}
                         </span>
@@ -482,6 +627,7 @@ export default function QuickRestockPage() {
               </div>
             </div>
 
+            {/* Category, Storage, Condition & Price */}
             <div className="rounded-3xl bg-white border border-zinc-200 p-6 space-y-5 shadow-sm">
               <h2 className="text-sm font-extrabold">
                 3. Category, Storage, Condition &amp; Price
@@ -573,32 +719,6 @@ export default function QuickRestockPage() {
                   />
                 </div>
               </div>
-
-              <div className="pt-2 border-t border-zinc-100 flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-xs font-extrabold text-zinc-800">
-                    Real Unit Photo (Optional)
-                  </p>
-                  <p className="text-[11px] text-zinc-500">
-                    Leave blank to use official stock renders automatically.
-                  </p>
-                </div>
-                <label className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 hover:border-black px-3.5 py-2 text-xs font-bold cursor-pointer transition shrink-0">
-                  {uploadingPhoto ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Camera className="w-3.5 h-3.5" />
-                  )}
-                  {customPhotoUrl ? 'Photo Added ✓' : 'Snap Live Photo'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={handleCustomPhoto}
-                    className="hidden"
-                  />
-                </label>
-              </div>
             </div>
 
             <button
@@ -609,12 +729,12 @@ export default function QuickRestockPage() {
               {saving ? (
                 <>
                   <Loader2 className="w-5 h-5 animate-spin" />
-                  Updating Live Stock...
+                  Creating Product &amp; Stock...
                 </>
               ) : (
                 <>
                   <PackageCheck className="w-5 h-5" />
-                  Save {totalUnits} Unit(s) to Store
+                  Create New Product ({totalUnits} Unit{totalUnits === 1 ? '' : 's'})
                 </>
               )}
             </button>

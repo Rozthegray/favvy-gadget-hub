@@ -6,6 +6,9 @@ import crypto from 'crypto';
 
 const BulkStockSchema = z.object({
   masterDeviceId: z.string().min(1),
+  customTitle: z.string().min(1).optional(),
+  customDescription: z.string().optional(),
+  customSpecs: z.record(z.string(), z.string()).optional(),
   category: z.string().min(1).optional(),
   condition: z.enum([
     'BRAND_NEW',
@@ -58,7 +61,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const baseTitle = (data.customTitle || master.modelName).trim();
     const finalCategory = data.category || master.category;
+    const finalSpecs =
+      data.customSpecs ||
+      (master.specsJson as Record<string, string>) || {
+        Chip: 'Verified',
+        Display: 'OLED / Retina',
+        Camera: 'Pro System',
+        Battery: 'Tested OK',
+      };
     const priceKobo = Math.round(data.priceNgn * 100);
     const batchRef = crypto.randomUUID().slice(0, 8).toUpperCase();
     const fallbackImg =
@@ -68,7 +80,7 @@ export async function POST(req: NextRequest) {
             (c) => c.imageUrl
           )?.imageUrl
         : '') ||
-      '/posters/iphone-18-pro.jpg';
+      '/showcase/apple-iphone-18-pro-max.png';
 
     const updatedProducts = await prisma.$transaction(
       async (tx) => {
@@ -76,18 +88,25 @@ export async function POST(req: NextRequest) {
 
         for (const item of activeColors) {
           const slug =
-            `${master.slug}-${data.storage}-${item.colorName}-${data.condition}`
+            `${baseTitle}-${data.storage}-${item.colorName}-${data.condition}`
               .toLowerCase()
               .replace(/[^a-z0-9]+/g, '-')
               .replace(/^-|-$/g, '');
 
           const finalImage =
             data.customPhotoUrl || item.imageUrl || fallbackImg;
+          const displayName = `${baseTitle} ${data.storage} (${item.colorName})`;
+          const finalDesc =
+            data.customDescription ||
+            `${displayName}. Verified specs and quality tested.`;
 
           const product = await tx.product.upsert({
             where: { slug },
             update: {
+              name: displayName,
               category: finalCategory,
+              description: finalDesc,
+              specs: finalSpecs,
               priceKobo,
               stockCount: { increment: item.qty },
               images: [finalImage],
@@ -99,22 +118,17 @@ export async function POST(req: NextRequest) {
             create: {
               masterDeviceId: master.id,
               slug,
-              name: `${master.modelName} ${data.storage} (${item.colorName})`,
+              name: displayName,
               brand: master.brand,
               category: finalCategory,
               condition: data.condition as Condition,
-              description: `${master.modelName} (${data.storage}, ${item.colorName}). Verified specs and quality tested.`,
+              description: finalDesc,
               priceKobo,
               stockCount: item.qty,
               storage: data.storage,
               color: item.colorName,
               batteryHealth: data.batteryHealth,
-              specs: (master.specsJson as object) || {
-                Chip: 'Verified',
-                Display: 'OLED / Retina',
-                Camera: 'Pro System',
-                Battery: 'Tested OK',
-              },
+              specs: finalSpecs,
               images: [finalImage],
               isFeatured: true,
               isActive: true,
@@ -128,7 +142,7 @@ export async function POST(req: NextRequest) {
               type: 'RESTOCK',
               qtyDelta: item.qty,
               unitValueKobo: priceKobo,
-              note: `Quick Restock (+${item.qty} ${item.colorName})`,
+              note: `Quick Restock & Create (+${item.qty} ${item.colorName})`,
             },
           });
 
