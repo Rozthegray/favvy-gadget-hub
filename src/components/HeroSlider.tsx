@@ -39,10 +39,10 @@ const SLIDES: HeroSlide[] = [
       'PS5 Pro, PS5 Slim & DualSense wireless pads ready for instant pickup or delivery.',
     cta: 'Shop PlayStation',
     href: '/shop?category=Gaming%20(PS5)',
-    image: '/posters/1-removebg-preview.png',
-    bgPosition: '0% center',
+    image: '/posters/2.jpg',
+    bgPosition: 'center center',
     bgSize: 'contain',
-    imageSide: 'left',
+    imageSide: 'right',
   },
   {
     id: 'samsung-s26',
@@ -67,7 +67,7 @@ const SLIDES: HeroSlide[] = [
     href: '/shop?category=iPads%20%26%20Tablets',
     image: '/posters/ipad-pro.jpg',
     bgPosition: 'center center',
-    bgSize: 'contain',
+    bgSize: 'cover',
     imageSide: 'right',
   },
 ];
@@ -84,7 +84,7 @@ export function HeroSlider() {
   const isImageLeft = slide.imageSide === 'left';
 
   return (
-    <section className="relative w-full h-[340px] sm:h-[420px] lg:h-[500px] overflow-hidden rounded-[26px] bg-[#0A0A0A]">
+    <section className="relative w-full h-[200px] sm:h-[420px] lg:h-[500px] overflow-hidden rounded-xl sm:rounded-2xl sm:rounded-[8px] bg-[#0A0A0A]">
       {/* Full-bleed background image */}
       <div
         key={slide.id}
@@ -99,43 +99,53 @@ export function HeroSlider() {
         }}
       />
 
-      {/* Directional scrim flips automatically so the image stays clear */}
+      {/* Mobile: subtle bottom scrim so the device name pops cleanly without hiding the image */}
+      <div className="pointer-events-none absolute inset-0 sm:hidden bg-gradient-to-t from-[#0A0A0A]/85 via-[#0A0A0A]/20 to-transparent" />
+
+      {/* Desktop: directional scrim */}
       <div
-        className={`pointer-events-none absolute inset-0 ${
+        className={`pointer-events-none hidden sm:block absolute inset-0 ${
           isImageLeft
             ? 'bg-gradient-to-l from-[#0A0A0A]/95 via-[#0A0A0A]/60 to-transparent'
             : 'bg-gradient-to-r from-[#0A0A0A]/90 via-[#0A0A0A]/45 to-transparent'
         }`}
       />
 
-      {/* Copy & side-by-side buttons */}
+      {/* Mobile tap target across the whole banner */}
+      <Link
+        href={slide.href}
+        aria-label={slide.title}
+        className="sm:hidden absolute inset-0 z-10"
+      />
+
+      {/* Copy: Mobile shows ONLY device name; Desktop shows full copy + buttons */}
       <div
-        className={`relative z-10 h-full flex flex-col justify-center px-7 sm:px-14 lg:px-16 max-w-xl ${
-          isImageLeft ? 'ml-auto' : ''
+        className={`relative z-10 h-full flex flex-col justify-end pb-9 sm:pb-0 sm:justify-center px-5 sm:px-14 lg:px-16 max-w-xl pointer-events-none sm:pointer-events-auto ${
+          isImageLeft ? 'sm:ml-auto' : ''
         }`}
       >
-        <span className="inline-block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F5C71A]">
+        <span className="hidden sm:inline-block text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F5C71A]">
           {slide.eyebrow}
         </span>
 
-        <h1 className="mt-2.5 font-jakarta text-3xl font-extrabold leading-[1.06] tracking-[-0.035em] text-zinc-50 sm:text-5xl lg:text-[54px]">
+        <h1 className="sm:mt-2.5 font-jakarta text-2xl font-extrabold leading-[1.06] tracking-[-0.03em] text-zinc-50 sm:text-5xl lg:text-[54px]">
           {slide.title}
         </h1>
 
-        <p className="mt-3.5 max-w-[36ch] text-sm leading-[1.6] text-zinc-300 sm:text-[15px]">
+        <p className="hidden sm:block mt-3.5 max-w-[36ch] text-[15px] leading-[1.6] text-zinc-300">
           {slide.subtitle}
         </p>
 
-        <div className="mt-7 flex items-center gap-3 flex-nowrap">
+        <div className="hidden sm:flex mt-7 items-center gap-3 flex-nowrap">
           <Link
             href={slide.href}
-            className="whitespace-nowrap rounded-full bg-zinc-50 px-5 sm:px-6 py-3 text-xs sm:text-sm font-semibold tracking-[-0.01em] text-[#0A0A0A] transition hover:bg-[#F5C71A]"
+            className="whitespace-nowrap rounded-full bg-zinc-50 px-6 py-3 text-sm font-semibold tracking-[-0.01em] text-[#0A0A0A] transition hover:bg-[#F5C71A]"
           >
             {slide.cta}
           </Link>
           <Link
             href="/compare"
-            className="whitespace-nowrap rounded-full border border-white/20 bg-white/[0.08] px-5 sm:px-6 py-3 text-xs sm:text-sm font-medium text-zinc-100 backdrop-blur-md transition hover:bg-white/[0.16]"
+            className="whitespace-nowrap rounded-full border border-white/20 bg-white/[0.08] px-6 py-3 text-sm font-medium text-zinc-100 backdrop-blur-md transition hover:bg-white/[0.16]"
           >
             Compare
           </Link>
@@ -143,7 +153,7 @@ export function HeroSlider() {
       </div>
 
       {/* Bottom-Left Slide Indicators */}
-      <div className="absolute bottom-5 left-7 sm:left-14 lg:left-16 z-20 flex items-center gap-2">
+      <div className="absolute bottom-3.5 sm:bottom-5 left-5 sm:left-14 lg:left-16 z-20 flex items-center gap-1.5 sm:gap-2">
         {SLIDES.map((s, i) => (
           <button
             key={s.id}
@@ -152,30 +162,30 @@ export function HeroSlider() {
             onClick={() => setIdx(i)}
             className={`h-1.5 rounded-full transition-all cursor-pointer ${
               i === idx
-                ? 'w-7 bg-[#F5C71A]'
-                : 'w-2 bg-white/35 hover:bg-white/70'
+                ? 'w-6 sm:w-7 bg-[#F5C71A]'
+                : 'w-1.5 sm:w-2 bg-white/35 hover:bg-white/70'
             }`}
           />
         ))}
       </div>
 
       {/* Bottom-Right Controls */}
-      <div className="absolute bottom-4 right-6 sm:right-8 z-20 flex items-center gap-2">
+      <div className="absolute bottom-2.5 sm:bottom-4 right-4 sm:right-8 z-20 flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           aria-label="Previous slide"
           onClick={() => setIdx((i) => (i - 1 + SLIDES.length) % SLIDES.length)}
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/40 text-zinc-100 backdrop-blur-md transition hover:border-[#F5C71A] hover:bg-black/65 cursor-pointer"
+          className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-white/20 bg-black/45 text-zinc-100 backdrop-blur-md transition hover:border-[#F5C71A] hover:bg-black/65 cursor-pointer"
         >
-          <ChevronLeft className="w-4 h-4" />
+          <ChevronLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </button>
         <button
           type="button"
           aria-label="Next slide"
           onClick={() => setIdx((i) => (i + 1) % SLIDES.length)}
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/40 text-zinc-100 backdrop-blur-md transition hover:border-[#F5C71A] hover:bg-black/65 cursor-pointer"
+          className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-white/20 bg-black/45 text-zinc-100 backdrop-blur-md transition hover:border-[#F5C71A] hover:bg-black/65 cursor-pointer"
         >
-          <ChevronRight className="w-4 h-4" />
+          <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </button>
       </div>
     </section>

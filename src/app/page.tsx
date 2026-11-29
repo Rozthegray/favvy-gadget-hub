@@ -225,12 +225,12 @@ export default async function StorefrontHome() {
             </p>
           </div>
 
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-5 items-start">
+          <div className="flex sm:grid sm:grid-cols-6 gap-5 items-start overflow-x-auto sm:overflow-visible snap-x snap-mandatory pb-2 sm:pb-0 -mx-4 px-4 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {TOP_CATEGORIES.map((cat) => (
               <Link
                 key={cat.name}
                 href={cat.href}
-                className="group flex flex-col items-center gap-2.5"
+                className="group flex flex-col items-center gap-2.5 shrink-0 snap-start min-w-[92px] sm:min-w-0"
               >
                 <div className="w-24 h-24 sm:w-28 sm:h-28 p-2 bg-white flex items-center justify-center overflow-hidden">
                   <img
