@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   Camera,
@@ -8,14 +8,20 @@ import {
   CheckCircle2,
   Loader2,
   ArrowLeft,
-  PlusCircle,
-  RefreshCw,
+  Trash2,
+  Pencil,
+  Plus,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { GADGET_CATEGORIES, STORAGE_TIERS } from '@/lib/categories';
+import { formatNaira } from '@/lib/format';
 
 interface StagingRow {
   lineIndex: number;
   approved: boolean;
+  showPreview: boolean;
+  editingRow: boolean;
   createNewProduct: boolean;
   newProductName: string;
   newProductBrand: string;
@@ -42,15 +48,37 @@ interface StagingRow {
 }
 
 const CONDITION_OPTIONS = [
-  { id: 'UK_USED_GRADE_A', label: 'UK Used (Clean)' },
+  { id: 'UK_USED_GRADE_A', label: 'UK Used' },
   { id: 'BRAND_NEW', label: 'Brand New' },
   { id: 'OPEN_BOX', label: 'Open Box' },
 ] as const;
+
+function guessPreviewAsset(category: string, name: string): string {
+  const q = `${category} ${name}`.toLowerCase();
+  if (q.includes('laptop') || q.includes('macbook')) {
+    return '/showcase/macbook-pro-m6.png';
+  }
+  if (q.includes('ps5') || q.includes('gaming')) {
+    return '/showcase/sony-ps5-pro.png';
+  }
+  if (q.includes('audio') || q.includes('oraimo') || q.includes('freepod') || q.includes('headset')) {
+    return '/showcase/sony-wh-1000xm6.png';
+  }
+  if (q.includes('samsung') || q.includes('galaxy')) {
+    return '/showcase/samsung-s26-ultra.png';
+  }
+  if (q.includes('pixel')) {
+    return '/showcase/google-pixel-11-pro.png';
+  }
+  return '/showcase/apple-iphone-18-pro-max.png';
+}
 
 export default function WeeklyReconcilePage() {
   const [uploading, setUploading] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
+  const [globalShowPreview, setGlobalShowPreview] = useState(false);
+  const [quickAddText, setQuickAddText] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
@@ -79,11 +107,36 @@ export default function WeeklyReconcilePage() {
 
       if (!res.ok) throw new Error(data.error || 'Could not scan image');
 
-      setBatchId(data.batchId);
-      setRows(data.rows || []);
-      if (!data.rows || data.rows.length === 0) {
-        setError('No gadget lines were detected in that photo. Try a clearer shot.');
-      }
+      const mapped: StagingRow[] = (data.rows || []).map(
+        (r: Partial<StagingRow>, idx: number) => ({
+          lineIndex: r.lineIndex ?? idx,
+          approved: r.approved ?? true,
+          showPreview: false,
+          editingRow: false,
+          createNewProduct: r.createNewProduct ?? !r.matchedProductId,
+          newProductName: r.newProductName || r.matchedProductName || r.rawText || '',
+          newProductBrand: r.newProductBrand || 'Apple',
+          newProductCategory: r.newProductCategory || 'Phones',
+          newProductCondition: r.newProductCondition || 'UK_USED_GRADE_A',
+          newStorage: r.newStorage || '',
+          newColor: r.newColor || r.color || '',
+          newPriceNgn: r.newPriceNgn ?? 150000,
+          sourceType: r.sourceType || 'LEDGER',
+          action: r.action || 'RESTOCK',
+          rawText: r.rawText || '',
+          matchedProductId: r.matchedProductId || '',
+          matchedProductName: r.matchedProductName || '',
+          color: r.color || '',
+          photoQty: Math.max(1, r.photoQty || 1),
+          systemStock: r.systemStock ?? null,
+          qtyDelta: r.qtyDelta ?? 1,
+          unitValueKobo: r.unitValueKobo ?? 15000000,
+          possibleDuplicate: Boolean(r.possibleDuplicate),
+        })
+      );
+
+      setBatchId(data.batchId || `manual-${Date.now()}`);
+      setRows(mapped);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Scan failed');
     } finally {
@@ -91,10 +144,61 @@ export default function WeeklyReconcilePage() {
     }
   };
 
+  const handleQuickAddLine = () => {
+    const clean = quickAddText.trim();
+    if (!clean) return;
+    const nextIdx =
+      rows.length > 0 ? Math.max(...rows.map((r) => r.lineIndex)) + 1 : 0;
+    if (!batchId) {
+      setBatchId(`manual-${Date.now()}`);
+    }
+    const newRow: StagingRow = {
+      lineIndex: nextIdx,
+      approved: true,
+      showPreview: globalShowPreview,
+      editingRow: true,
+      createNewProduct: true,
+      newProductName: clean,
+      newProductBrand: clean.split(/\s+/)[0] || 'Gadget',
+      newProductCategory: 'Phones',
+      newProductCondition: 'UK_USED_GRADE_A',
+      newStorage: '128GB',
+      newColor: 'Black',
+      newPriceNgn: 250000,
+      sourceType: 'LEDGER',
+      action: 'RESTOCK',
+      rawText: clean,
+      matchedProductId: '',
+      matchedProductName: clean,
+      color: 'Black',
+      photoQty: 1,
+      systemStock: null,
+      qtyDelta: 1,
+      unitValueKobo: 25000000,
+      possibleDuplicate: false,
+    };
+    setRows((prev) => [...prev, newRow]);
+    setQuickAddText('');
+  };
+
   const updateRow = (idx: number, patch: Partial<StagingRow>) => {
     setRows((prev) =>
       prev.map((r) => (r.lineIndex === idx ? { ...r, ...patch } : r))
     );
+  };
+
+  const deleteRow = (idx: number) => {
+    setRows((prev) => prev.filter((r) => r.lineIndex !== idx));
+  };
+
+  const toggleAllSelect = (checked: boolean) => {
+    setRows((prev) => prev.map((r) => ({ ...r, approved: checked })));
+  };
+
+  const toggleAllPreviews = () => {
+    const next = !globalShowPreview;
+    setGlobalShowPreview(next);
+    setRows((prev) => prev.map((r) => ({ ...r, showPreview: next })));
   };
 
   const handleCommit = async () => {
@@ -124,7 +228,7 @@ export default function WeeklyReconcilePage() {
       if (!res.ok) throw new Error(data.error || 'Commit failed');
 
       setSuccess(
-        `Done! ${data.committedCount} device(s) added/synced to live store inventory.`
+        `Done! ${data.committedCount} device(s) saved to live store inventory.`
       );
       setRows([]);
       setBatchId('');
@@ -136,22 +240,24 @@ export default function WeeklyReconcilePage() {
     }
   };
 
-  const approvedCount = rows.filter((r) => r.approved).length;
+  const approvedRows = rows.filter((r) => r.approved);
+  const allSelected = rows.length > 0 && approvedRows.length === rows.length;
 
   return (
     <div className="min-h-screen bg-[#FAFAFA] text-zinc-950 p-4 sm:p-8">
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-extrabold uppercase tracking-widest text-[#B89225]">
-              Image-to-Inventory OCR
+              CSV / Ledger Inventory Sheet
             </p>
             <h1 className="text-2xl sm:text-3xl font-extrabold mt-0.5">
-              Notebook &amp; List Sync
+              Notebook Sync
             </h1>
             <p className="text-xs sm:text-sm text-zinc-500 mt-1">
-              Upload your notebook page or stock sheet—every device is listed
-              with full options before saving to your store.
+              Upload your notebook list, toggle row previews (Yes/No), edit any
+              cell, select items, delete unwanted lines, and push to inventory.
             </p>
           </div>
           <Link
@@ -181,308 +287,420 @@ export default function WeeklyReconcilePage() {
           </div>
         )}
 
-        {/* Upload Dropzone */}
-        <label className="relative flex flex-col items-center justify-center min-h-[180px] rounded-3xl border-2 border-dashed border-zinc-300 hover:border-[#F5C518] bg-white cursor-pointer overflow-hidden transition shadow-sm">
-          {uploading ? (
-            <div className="flex flex-col items-center gap-2 text-[#B89225] p-6">
-              <Sparkles className="w-7 h-7 animate-pulse" />
-              <p className="text-sm font-extrabold">
-                Reading handwritten devices, prices &amp; quantities...
-              </p>
-            </div>
-          ) : previewUrl ? (
-            <div className="w-full p-4 flex flex-col sm:flex-row items-center gap-4">
-              <img
-                src={previewUrl}
-                alt="Uploaded notebook"
-                className="h-32 w-auto rounded-xl object-contain border border-zinc-200"
-              />
-              <div className="text-center sm:text-left space-y-1">
-                <p className="text-sm font-extrabold">
-                  Notebook Photo Scanned ✓
+        {/* Top Bar: Upload + Quick Add (Press Enter) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          <label className="lg:col-span-7 flex items-center justify-between gap-4 rounded-2xl border-2 border-dashed border-zinc-300 hover:border-[#F5C518] bg-white px-5 py-4 cursor-pointer transition shadow-sm">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-black text-[#F5C518] flex items-center justify-center shrink-0">
+                {uploading ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Camera className="w-5 h-5" />
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-extrabold truncate">
+                  {uploading
+                    ? 'Scanning notebook into rows...'
+                    : 'Upload Notebook Photo / Stock List'}
                 </p>
-                <p className="text-xs text-zinc-500">
-                  Tap here anytime to upload another page.
+                <p className="text-[11px] text-zinc-500 truncate">
+                  {previewUrl
+                    ? 'Photo loaded — tap to scan another page'
+                    : 'Parses handwritten devices, prices & quantities into a CSV grid'}
                 </p>
               </div>
             </div>
-          ) : (
-            <div className="text-center space-y-2 p-6">
-              <div className="w-12 h-12 mx-auto rounded-full bg-black text-[#F5C518] flex items-center justify-center">
-                <Camera className="w-6 h-6" />
-              </div>
-              <p className="text-sm font-extrabold">
-                Tap to snap or upload your notebook / stock list
-              </p>
-              <p className="text-xs text-zinc-500">
-                Extracts all devices, prices, colors, storage &amp; quantities
-                automatically
-              </p>
-            </div>
-          )}
-          <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            disabled={uploading}
-            onChange={handleUpload}
-            className="hidden"
-          />
-        </label>
+            <span className="rounded-xl bg-black text-[#F5C518] text-xs font-extrabold px-3.5 py-2 shrink-0">
+              {uploading ? 'Reading...' : 'Scan Photo'}
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              disabled={uploading}
+              onChange={handleUpload}
+              className="hidden"
+            />
+          </label>
 
-        {/* Extracted Devices List with Full Editable Options */}
+          <div className="lg:col-span-5 flex items-center gap-2 rounded-2xl border border-zinc-200 bg-white px-4 py-3 shadow-sm">
+            <input
+              type="text"
+              value={quickAddText}
+              onChange={(e) => setQuickAddText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleQuickAddLine();
+                }
+              }}
+              placeholder="Type a device & press Enter to add row..."
+              className="flex-1 text-xs font-semibold focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleQuickAddLine}
+              className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 text-white text-xs font-bold px-3 py-2 cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add
+            </button>
+          </div>
+        </div>
+
+        {/* CSV / Spreadsheet Table */}
         {rows.length > 0 && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-extrabold">
-                  Detected Devices ({approvedCount} of {rows.length} selected)
-                </h2>
-                <p className="text-xs text-zinc-500">
-                  Adjust any name, category, condition, color, storage, price, or
-                  qty below.
-                </p>
+          <div className="rounded-3xl border border-zinc-200 bg-white shadow-sm overflow-hidden">
+            {/* Table Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-zinc-200 bg-zinc-50/70">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-extrabold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={(e) => toggleAllSelect(e.target.checked)}
+                    className="accent-black w-4 h-4 cursor-pointer"
+                  />
+                  Select All ({approvedRows.length}/{rows.length})
+                </label>
+
+                <button
+                  type="button"
+                  onClick={toggleAllPreviews}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white hover:border-black px-3 py-1.5 text-xs font-bold cursor-pointer transition"
+                >
+                  {globalShowPreview ? (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5" />
+                      All Previews: Yes
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" />
+                      All Previews: No
+                    </>
+                  )}
+                </button>
               </div>
+
               <button
                 type="button"
-                disabled={committing || approvedCount === 0}
+                disabled={committing || approvedRows.length === 0}
                 onClick={handleCommit}
-                className="inline-flex items-center gap-2 rounded-2xl bg-[#F5C518] hover:bg-[#e5b611] disabled:opacity-40 text-black font-extrabold text-sm px-5 py-3 cursor-pointer transition shadow-sm"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#F5C518] hover:bg-[#e5b611] disabled:opacity-40 text-black font-extrabold text-xs sm:text-sm px-5 py-2.5 cursor-pointer transition shadow-sm"
               >
                 {committing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    Saving to Store...
+                    Saving...
                   </>
                 ) : (
-                  `Save ${approvedCount} Device(s) to Inventory`
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    Save {approvedRows.length} Selected to Inventory
+                  </>
                 )}
               </button>
             </div>
 
-            <div className="space-y-4">
-              {rows.map((row) => (
-                <div
-                  key={row.lineIndex}
-                  className={`rounded-3xl border bg-white p-5 space-y-4 shadow-sm transition ${
-                    row.approved
-                      ? 'border-black'
-                      : 'border-zinc-200 opacity-55'
-                  }`}
-                >
-                  {/* Top Header Row */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3">
-                    <label className="inline-flex items-center gap-2.5 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={row.approved}
-                        onChange={() =>
-                          updateRow(row.lineIndex, { approved: !row.approved })
-                        }
-                        className="accent-black w-4 h-4 cursor-pointer"
-                      />
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-zinc-500">
-                        Line #{row.lineIndex + 1}
-                      </span>
-                      <span className="text-xs text-zinc-400 italic">
-                        &ldquo;{row.rawText}&rdquo;
-                      </span>
-                    </label>
-
-                    {row.matchedProductId ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateRow(row.lineIndex, {
-                              createNewProduct: false,
-                            })
-                          }
-                          className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold cursor-pointer ${
-                            !row.createNewProduct
-                              ? 'bg-black text-[#F5C518]'
-                              : 'bg-zinc-100 text-zinc-600'
+            {/* Scrollable CSV Rows */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 bg-zinc-100/70 text-[11px] font-extrabold uppercase tracking-wider text-zinc-600">
+                    <th className="py-3 px-3">Select</th>
+                    <th className="py-3 px-3">Preview</th>
+                    <th className="py-3 px-3 min-w-[180px]">Device Name</th>
+                    <th className="py-3 px-3 min-w-[110px]">Brand</th>
+                    <th className="py-3 px-3 min-w-[140px]">Category</th>
+                    <th className="py-3 px-3 min-w-[110px]">Condition</th>
+                    <th className="py-3 px-3 min-w-[95px]">Storage</th>
+                    <th className="py-3 px-3 min-w-[95px]">Color</th>
+                    <th className="py-3 px-3 min-w-[115px]">Price (₦)</th>
+                    <th className="py-3 px-3 min-w-[75px]">Qty</th>
+                    <th className="py-3 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {rows.map((row) => {
+                    const isEditable = row.editingRow || row.approved;
+                    return (
+                      <React.Fragment key={row.lineIndex}>
+                        <tr
+                          className={`transition ${
+                            row.approved
+                              ? 'bg-white hover:bg-[#FFFDF5]'
+                              : 'bg-zinc-50/70 opacity-60'
                           }`}
                         >
-                          <RefreshCw className="w-3 h-3" />
-                          Update Existing ({row.systemStock} in stock)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            updateRow(row.lineIndex, {
-                              createNewProduct: true,
-                            })
-                          }
-                          className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold cursor-pointer ${
-                            row.createNewProduct
-                              ? 'bg-black text-[#F5C518]'
-                              : 'bg-zinc-100 text-zinc-600'
-                          }`}
-                        >
-                          <PlusCircle className="w-3 h-3" />
-                          Create New
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-black text-[#F5C518] px-3 py-1 text-[11px] font-bold">
-                        <PlusCircle className="w-3 h-3" />
-                        New Product
-                      </span>
-                    )}
-                  </div>
+                          {/* Select */}
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="checkbox"
+                              checked={row.approved}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  approved: e.target.checked,
+                                })
+                              }
+                              className="accent-black w-4 h-4 cursor-pointer"
+                            />
+                          </td>
 
-                  {/* Editable Fields Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                    <div className="sm:col-span-5">
-                      <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                        Device Name
-                      </label>
-                      <input
-                        type="text"
-                        value={row.newProductName}
-                        onChange={(e) =>
-                          updateRow(row.lineIndex, {
-                            newProductName: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-extrabold"
-                      />
-                    </div>
+                          {/* Preview Yes / No */}
+                          <td className="py-2.5 px-3">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateRow(row.lineIndex, {
+                                  showPreview: !row.showPreview,
+                                })
+                              }
+                              className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold border cursor-pointer transition ${
+                                row.showPreview
+                                  ? 'bg-black text-[#F5C518] border-black'
+                                  : 'bg-zinc-100 text-zinc-700 border-zinc-200'
+                              }`}
+                            >
+                              {row.showPreview ? 'Yes' : 'No'}
+                            </button>
+                          </td>
 
-                    <div className="sm:col-span-3">
-                      <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                        Brand
-                      </label>
-                      <input
-                        type="text"
-                        value={row.newProductBrand}
-                        onChange={(e) =>
-                          updateRow(row.lineIndex, {
-                            newProductBrand: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
+                          {/* Device Name */}
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="text"
+                              disabled={!isEditable}
+                              value={row.newProductName}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  newProductName: e.target.value,
+                                })
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  updateRow(row.lineIndex, {
+                                    editingRow: false,
+                                  });
+                                }
+                              }}
+                              className="w-full rounded-lg border border-zinc-200 focus:border-black bg-white px-2.5 py-1.5 font-bold text-zinc-950"
+                            />
+                          </td>
 
-                    <div className="sm:col-span-4">
-                      <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                        Category
-                      </label>
-                      <select
-                        value={row.newProductCategory}
-                        onChange={(e) =>
-                          updateRow(row.lineIndex, {
-                            newProductCategory: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold bg-white"
-                      >
-                        {GADGET_CATEGORIES.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                          {/* Brand */}
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="text"
+                              disabled={!isEditable}
+                              value={row.newProductBrand}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  newProductBrand: e.target.value,
+                                })
+                              }
+                              className="w-full rounded-lg border border-zinc-200 focus:border-black bg-white px-2.5 py-1.5 font-semibold"
+                            />
+                          </td>
 
-                    <div className="sm:col-span-3">
-                      <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                        Condition
-                      </label>
-                      <select
-                        value={row.newProductCondition}
-                        onChange={(e) =>
-                          updateRow(row.lineIndex, {
-                            newProductCondition: e.target
-                              .value as StagingRow['newProductCondition'],
-                          })
-                        }
-                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold bg-white"
-                      >
-                        {CONDITION_OPTIONS.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                          {/* Category */}
+                          <td className="py-2.5 px-3">
+                            <select
+                              disabled={!isEditable}
+                              value={row.newProductCategory}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  newProductCategory: e.target.value,
+                                })
+                              }
+                              className="w-full rounded-lg border border-zinc-200 focus:border-black bg-white px-2 py-1.5 font-semibold"
+                            >
+                              {GADGET_CATEGORIES.map((cat) => (
+                                <option key={cat} value={cat}>
+                                  {cat}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
 
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                        Storage
-                      </label>
-                      <select
-                        value={row.newStorage}
-                        onChange={(e) =>
-                          updateRow(row.lineIndex, {
-                            newStorage: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold bg-white"
-                      >
-                        <option value="">None / Std</option>
-                        {STORAGE_TIERS.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                          {/* Condition */}
+                          <td className="py-2.5 px-3">
+                            <select
+                              disabled={!isEditable}
+                              value={row.newProductCondition}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  newProductCondition: e.target
+                                    .value as StagingRow['newProductCondition'],
+                                })
+                              }
+                              className="w-full rounded-lg border border-zinc-200 focus:border-black bg-white px-2 py-1.5 font-semibold"
+                            >
+                              {CONDITION_OPTIONS.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
 
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                        Color
-                      </label>
-                      <input
-                        type="text"
-                        value={row.newColor}
-                        onChange={(e) =>
-                          updateRow(row.lineIndex, {
-                            newColor: e.target.value,
-                          })
-                        }
-                        placeholder="e.g. Black"
-                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-bold"
-                      />
-                    </div>
+                          {/* Storage */}
+                          <td className="py-2.5 px-3">
+                            <select
+                              disabled={!isEditable}
+                              value={row.newStorage}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  newStorage: e.target.value,
+                                })
+                              }
+                              className="w-full rounded-lg border border-zinc-200 focus:border-black bg-white px-2 py-1.5 font-semibold"
+                            >
+                              <option value="">Std</option>
+                              {STORAGE_TIERS.map((st) => (
+                                <option key={st} value={st}>
+                                  {st}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
 
-                    <div className="sm:col-span-3">
-                      <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                        Price (₦)
-                      </label>
-                      <input
-                        type="number"
-                        value={row.newPriceNgn}
-                        onChange={(e) =>
-                          updateRow(row.lineIndex, {
-                            newPriceNgn: Number(e.target.value),
-                          })
-                        }
-                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-extrabold"
-                      />
-                    </div>
+                          {/* Color */}
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="text"
+                              disabled={!isEditable}
+                              value={row.newColor}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  newColor: e.target.value,
+                                })
+                              }
+                              placeholder="Color"
+                              className="w-full rounded-lg border border-zinc-200 focus:border-black bg-white px-2.5 py-1.5 font-semibold"
+                            />
+                          </td>
 
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                        Quantity
-                      </label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={row.photoQty}
-                        onChange={(e) =>
-                          updateRow(row.lineIndex, {
-                            photoQty: Math.max(1, Number(e.target.value) || 1),
-                          })
-                        }
-                        className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-extrabold"
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
+                          {/* Price */}
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="number"
+                              disabled={!isEditable}
+                              value={row.newPriceNgn}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  newPriceNgn: Number(e.target.value),
+                                })
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  updateRow(row.lineIndex, {
+                                    editingRow: false,
+                                  });
+                                }
+                              }}
+                              className="w-full rounded-lg border border-zinc-200 focus:border-black bg-white px-2.5 py-1.5 font-extrabold"
+                            />
+                          </td>
+
+                          {/* Qty */}
+                          <td className="py-2.5 px-3">
+                            <input
+                              type="number"
+                              min={1}
+                              disabled={!isEditable}
+                              value={row.photoQty}
+                              onChange={(e) =>
+                                updateRow(row.lineIndex, {
+                                  photoQty: Math.max(
+                                    1,
+                                    Number(e.target.value) || 1
+                                  ),
+                                })
+                              }
+                              className="w-full rounded-lg border border-zinc-200 focus:border-black bg-white px-2 py-1.5 font-extrabold"
+                            />
+                          </td>
+
+                          {/* Edit & Delete */}
+                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                title="Edit row"
+                                onClick={() =>
+                                  updateRow(row.lineIndex, {
+                                    approved: true,
+                                    editingRow: !row.editingRow,
+                                  })
+                                }
+                                className={`p-1.5 rounded-lg border cursor-pointer transition ${
+                                  row.editingRow
+                                    ? 'bg-black text-[#F5C518] border-black'
+                                    : 'border-zinc-200 text-zinc-700 hover:border-black'
+                                }`}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Delete row"
+                                onClick={() => deleteRow(row.lineIndex)}
+                                className="p-1.5 rounded-lg border border-zinc-200 text-rose-600 hover:bg-rose-50 hover:border-rose-300 cursor-pointer transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+
+                        {/* Optional Inline Device Preview Drawer when Preview = Yes */}
+                        {row.showPreview && (
+                          <tr className="bg-[#FFFDF5]">
+                            <td colSpan={11} className="px-4 py-3">
+                              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#EBD9A8] bg-white p-3">
+                                <div className="flex items-center gap-3.5">
+                                  <img
+                                    src={guessPreviewAsset(
+                                      row.newProductCategory,
+                                      row.newProductName
+                                    )}
+                                    alt={row.newProductName}
+                                    className="w-14 h-14 rounded-xl object-contain bg-neutral-50 p-1.5 border border-neutral-100"
+                                  />
+                                  <div className="space-y-0.5">
+                                    <p className="text-xs font-extrabold text-zinc-950">
+                                      {row.newProductName}{' '}
+                                      {row.newStorage ? `• ${row.newStorage}` : ''}{' '}
+                                      {row.newColor ? `• ${row.newColor}` : ''}
+                                    </p>
+                                    <p className="text-[11px] text-zinc-500">
+                                      Brand: <b>{row.newProductBrand}</b> •
+                                      Category: <b>{row.newProductCategory}</b> •
+                                      Source: &ldquo;{row.rawText}&rdquo;
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="text-right">
+                                  <p className="text-xs font-extrabold text-[#A67C1E]">
+                                    {formatNaira((row.newPriceNgn || 0) * 100)}
+                                  </p>
+                                  <p className="text-[11px] font-bold text-zinc-600">
+                                    Qty: {row.photoQty} pcs
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </div>
         )}
