@@ -57,6 +57,7 @@ export default function QuickRestockPage() {
   const [hydrating, setHydrating] = useState(false);
   const [device, setDevice] = useState<MasterDevice | null>(null);
 
+  const [brandName, setBrandName] = useState('');
   const [productName, setProductName] = useState('');
   const [description, setDescription] = useState('');
   const [specs, setSpecs] = useState<Record<string, string>>({
@@ -131,6 +132,7 @@ export default function QuickRestockPage() {
       };
 
       setDevice(hydrated);
+      setBrandName(hydrated.brand || '');
       setProductName(hydrated.modelName);
       setDescription(
         hydrated.description ||
@@ -272,6 +274,7 @@ export default function QuickRestockPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           masterDeviceId: device.id,
+          customBrand: brandName.trim() || device.brand,
           customTitle: productName.trim() || device.modelName,
           customDescription: description.trim(),
           customSpecs: specs,
@@ -487,15 +490,31 @@ export default function QuickRestockPage() {
 
               <div className="md:col-span-7 space-y-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-zinc-500 mb-1">
-                    Product Name
-                  </label>
-                  <input
-                    required
-                    value={productName}
-                    onChange={(e) => setProductName(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-300 px-3.5 py-2 text-sm font-extrabold"
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-500 mb-1">
+                      Brand
+                    </label>
+                    <input
+                      required
+                      value={brandName}
+                      onChange={(e) => setBrandName(e.target.value)}
+                      placeholder="e.g. Lenovo"
+                      className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-extrabold"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-zinc-500 mb-1">
+                      Product Name
+                    </label>
+                    <input
+                      required
+                      value={productName}
+                      onChange={(e) => setProductName(e.target.value)}
+                      className="w-full rounded-xl border border-zinc-300 px-3 py-2 text-xs font-extrabold"
+                    />
+                  </div>
+                </div>
                 </div>
 
                 <div>

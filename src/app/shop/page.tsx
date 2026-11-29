@@ -46,10 +46,31 @@ export default async function ShopCatalogPage({
     ];
   }
 
-  const products = await prisma.product.findMany({
-    where,
-    orderBy: [{ isFeatured: 'desc' }, { priceKobo: 'desc' }],
-  });
+  const [products, dbBrands] = await Promise.all([
+    prisma.product.findMany({
+      where,
+      orderBy: [{ isFeatured: 'desc' }, { priceKobo: 'desc' }],
+    }),
+    prisma.product.findMany({
+      where: { isActive: true },
+      select: { brand: true },
+      distinct: ['brand'],
+    }),
+  ]);
+
+  const knownBrands = new Set(FILTER_TABS.map((t) => t.brand?.toLowerCase()).filter(Boolean));
+  const extraBrandTabs = dbBrands
+    .map((b) => b.brand.trim())
+    .filter((b) => b && !knownBrands.has(b.toLowerCase()))
+    .sort((a, b) => a.localeCompare(b))
+    .map((b) => ({
+      label: b,
+      href: `/shop?brand=${encodeURIComponent(b)}`,
+      brand: b,
+      category: undefined,
+    }));
+
+  const allFilterTabs = [...FILTER_TABS, ...extraBrandTabs];
 
   const heading =
     brand && category === 'Phones'
@@ -86,7 +107,7 @@ export default async function ShopCatalogPage({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {FILTER_TABS.map((tab) => {
+            {allFilterTabs.map((tab) => {
               const isActive =
                 (tab.brand || '') === (brand || '') &&
                 (tab.category || '') === (category || '');

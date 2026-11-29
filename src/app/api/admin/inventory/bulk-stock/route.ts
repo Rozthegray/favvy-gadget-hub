@@ -6,6 +6,7 @@ import crypto from 'crypto';
 
 const BulkStockSchema = z.object({
   masterDeviceId: z.string().min(1),
+  customBrand: z.string().min(1).optional(),
   customTitle: z.string().min(1).optional(),
   customDescription: z.string().optional(),
   customSpecs: z.record(z.string(), z.string()).optional(),
@@ -61,6 +62,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const finalBrand = (data.customBrand || master.brand).trim();
     const baseTitle = (data.customTitle || master.modelName).trim();
     const finalCategory = data.category || master.category;
     const finalSpecs =
@@ -98,11 +100,12 @@ export async function POST(req: NextRequest) {
           const displayName = `${baseTitle} ${data.storage} (${item.colorName})`;
           const finalDesc =
             data.customDescription ||
-            `${displayName}. Verified specs and quality tested.`;
+            `${displayName} by ${finalBrand}. Verified specs and quality tested.`;
 
           const product = await tx.product.upsert({
             where: { slug },
             update: {
+              brand: finalBrand,
               name: displayName,
               category: finalCategory,
               description: finalDesc,
@@ -119,7 +122,7 @@ export async function POST(req: NextRequest) {
               masterDeviceId: master.id,
               slug,
               name: displayName,
-              brand: master.brand,
+              brand: finalBrand,
               category: finalCategory,
               condition: data.condition as Condition,
               description: finalDesc,
@@ -142,7 +145,7 @@ export async function POST(req: NextRequest) {
               type: 'RESTOCK',
               qtyDelta: item.qty,
               unitValueKobo: priceKobo,
-              note: `Quick Restock & Create (+${item.qty} ${item.colorName})`,
+              note: `Quick Restock & Create (${finalBrand} +${item.qty} ${item.colorName})`,
             },
           });
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { GoogleGenAI } from '@google/genai';
 import { GADGET_CATEGORIES } from '@/lib/categories';
+import { detectBrandAndCategory } from '@/app/api/admin/catalog/search/route';
 import fs from 'fs';
 import path from 'path';
 
@@ -18,7 +19,7 @@ function pickBestImage(queryText: string, brand: string, category: string): stri
   const assets = getShowcaseAssets();
   const q = `${queryText} ${brand} ${category}`.toLowerCase();
 
-  if (q.includes('iphone') || q.includes('apple')) {
+  if (q.includes('iphone')) {
     const match = assets.find((a) => a.includes('iphone'));
     if (match) return match;
   }
@@ -30,11 +31,11 @@ function pickBestImage(queryText: string, brand: string, category: string): stri
     const match = assets.find((a) => a.includes('pixel'));
     if (match) return match;
   }
-  if (q.includes('macbook') || q.includes('laptop')) {
+  if (q.includes('macbook') || q.includes('laptop') || category === 'Laptops & MacBooks') {
     const match = assets.find((a) => a.includes('macbook'));
     if (match) return match;
   }
-  if (q.includes('ps5') || q.includes('playstation') || q.includes('gaming')) {
+  if (q.includes('ps5') || q.includes('playstation') || category === 'Gaming (PS5)') {
     const match = assets.find((a) => a.includes('ps5'));
     if (match) return match;
   }
@@ -42,7 +43,7 @@ function pickBestImage(queryText: string, brand: string, category: string): stri
     const match = assets.find((a) => a.includes('glasses'));
     if (match) return match;
   }
-  if (q.includes('headset') || q.includes('headphone') || q.includes('sony')) {
+  if (q.includes('headset') || q.includes('headphone') || q.includes('sony') || category === 'Headsets & Audio') {
     const match = assets.find((a) => a.includes('sony') || a.includes('headset'));
     if (match) return match;
   }
@@ -89,6 +90,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Device name is required' }, { status: 400 });
     }
 
+    const detected = detectBrandAndCategory(rawQuery);
+    const detectedStorage = extractStorageFromText(rawQuery);
+    const detectedColor = extractColorFromText(rawQuery);
+
     const existingMaster =
       body.source === 'LOCAL_CACHE' && body.externalId
         ? await prisma.masterDevice.findUnique({ where: { id: body.externalId } })
@@ -100,9 +105,6 @@ export async function POST(req: NextRequest) {
               ],
             },
           });
-
-    const detectedStorage = extractStorageFromText(rawQuery);
-    const detectedColor = extractColorFromText(rawQuery);
 
     if (existingMaster) {
       const colors = Array.isArray(existingMaster.officialColors)
@@ -142,18 +144,33 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    let brand = String(body.brand || 'Apple');
+    let brand = detected.brand;
     let modelName = rawQuery;
-    let category: string = 'Phones';
-    let storage = detectedStorage || '256GB';
+    let category: string = detected.category;
+    let storage = detectedStorage || (category === 'Laptops & MacBooks' ? '512GB' : '256GB');
     let color = detectedColor || 'Black';
-    let description = `${modelName} — verified device in clean condition with tested battery, display, and full functionality.`;
-    let specs: Record<string, string> = {
-      Chip: 'Flagship Processor',
-      Display: 'Super Retina / OLED',
-      Camera: 'Pro Multi-Lens System',
-      Battery: 'All-Day Fast Charge',
-    };
+    let description = `${modelName} (${brand}) — verified device in clean condition with tested battery, display, and full functionality.`;
+    let specs: Record<string, string> =
+      category === 'Laptops & MacBooks'
+        ? {
+            Chip: 'High-Performance Processor',
+            Display: 'High-Refresh IPS / OLED',
+            Memory: '16GB RAM',
+            Battery: 'Tested Fast Charge',
+          }
+        : category === 'iPads & Tablets'
+        ? {
+            Chip: 'Octa-Core Tablet Processor',
+            Display: 'High-Refresh Compact Display',
+            Camera: 'Dual Lens System',
+            Battery: 'All-Day Battery',
+          }
+        : {
+            Chip: 'Flagship Processor',
+            Display: 'AMOLED / OLED Display',
+            Camera: 'Pro Multi-Lens System',
+            Battery: 'All-Day Fast Charge',
+          };
 
     if (process.env.GEMINI_API_KEY) {
       try {
@@ -162,7 +179,8 @@ export async function POST(req: NextRequest) {
           model: 'gemini-2.5-flash',
           contents: `Extract clean product catalog details for this gadget query: "${rawQuery}".
 Choose category from: ${GADGET_CATEGORIES.join(', ')}.
-Return ONLY valid JSON with keys: brand, modelName, category, storage, color, description, specs (object with Chip, Display, Camera, Battery).`,
+Identify the exact brand (e.g. Apple, Samsung, Lenovo, Google, Sony, Dell, HP, ASUS, OnePlus, iQOO, Infinix, Tecno, Xiaomi, etc.).
+Return ONLY valid JSON with keys: brand, modelName, category, storage, color, description, specs (object with 4 key-value pairs).`,
           config: { responseMimeType: 'application/json' },
         });
 
@@ -177,16 +195,16 @@ Return ONLY valid JSON with keys: brand, modelName, category, storage, color, de
           if (!detectedColor && parsed.color) color = String(parsed.color);
           if (parsed.description) description = String(parsed.description);
           if (parsed.specs && typeof parsed.specs === 'object') {
-            specs = {
-              Chip: String(parsed.specs.Chip || specs.Chip),
-              Display: String(parsed.specs.Display || specs.Display),
-              Camera: String(parsed.specs.Camera || specs.Camera),
-              Battery: String(parsed.specs.Battery || specs.Battery),
-            };
+            const entries = Object.entries(parsed.specs).slice(0, 4);
+            if (entries.length > 0) {
+              specs = Object.fromEntries(
+                entries.map(([k, v]) => [String(k), String(v)])
+              );
+            }
           }
         }
       } catch {
-        // Fallback cleanly to heuristic defaults
+        // Fallback cleanly to detected values
       }
     }
 
