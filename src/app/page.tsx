@@ -166,10 +166,10 @@ export default async function StorefrontHome() {
   ];
 
   return (
-    <div className="min-h-screen bg-white text-[#0A0A0A]">
+    <div className="min-h-screen w-full overflow-x-clip bg-white text-[#0A0A0A]">
       <Navbar />
 
-      <main className="max-w-[1380px] mx-auto px-4 sm:px-8 pt-5 pb-16 space-y-16">
+      <main className="max-w-[1380px] w-full min-w-0 mx-auto px-4 sm:px-8 pt-4 sm:pt-5 pb-16 space-y-12 sm:space-y-16">
         {/* 1. Full-Blend Zoomed-Out Hero Slider */}
         <HeroSlider />
 
@@ -267,7 +267,7 @@ export default async function StorefrontHome() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 sm:gap-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-8 min-w-0">
             {trendingItems.map((p) => (
               <ProductCard key={p.id} product={{ ...p, badgeText: 'Hot' }} />
             ))}
@@ -408,7 +408,7 @@ export default async function StorefrontHome() {
               </Link>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-10">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 sm:gap-x-6 gap-y-8 sm:gap-y-10 min-w-0">
               {featuredItems.map((p) => (
                 <ProductCard key={p.id} product={{ ...p, badgeText: 'Hot' }} />
               ))}
@@ -432,7 +432,7 @@ export default async function StorefrontHome() {
                 className="rounded-2xl border border-neutral-200/80 bg-white p-6 space-y-4 flex flex-col justify-between"
               >
                 <div className="flex items-start justify-between">
-                  <div className="w-11 h-11 rounded-full bg-[#0A0A0A] text-[#F5C71A] font-jakarta font-extrabold text-sm flex items-center justify-center">
+                  <div className="w-11 h-11 rounded-full bg-[#E4E4E4] text-[#F5C71A] font-jakarta font-extrabold text-sm flex items-center justify-center">
                     {t.name
                       .split(' ')
                       .map((n) => n[0])
