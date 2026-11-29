@@ -2,6 +2,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { GoogleGenAI } from '@google/genai';
 import { GADGET_CATEGORIES } from '@/lib/categories';
+import crypto from 'crypto';
+
+export const runtime = 'nodejs';
+export const maxDuration = 60;
+
+const ALLOWED_TYPES = [
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+];
+
 function detectBrandAndCategory(query: string): { brand: string; category: string } {
   const q = query.toLowerCase();
   let brand = query.trim().split(/\s+/)[0] || 'Gadget';
@@ -12,7 +26,9 @@ function detectBrandAndCategory(query: string): { brand: string; category: strin
   else if (/\b(pixel|google)\b/i.test(q)) brand = 'Google';
   else if (/\b(oraimo)\b/i.test(q)) brand = 'Oraimo';
   else if (/\b(ps5|playstation|sony)\b/i.test(q)) brand = 'Sony';
-  else if (/\b(dell|hp|asus|acer|msi)\b/i.test(q)) brand = q.match(/\b(dell|hp|asus|acer|msi)\b/i)![0].toUpperCase();
+  else if (/\b(dell|hp|asus|acer|msi)\b/i.test(q)) {
+    brand = q.match(/\b(dell|hp|asus|acer|msi)\b/i)![0].toUpperCase();
+  }
 
   let category = 'Phones';
   if (/\b(ps5|playstation|xbox|gaming)\b/i.test(q)) category = 'Gaming (PS5)';
@@ -23,17 +39,6 @@ function detectBrandAndCategory(query: string): { brand: string; category: strin
   else if (/\b(freepod|airpods|earbud|headset|speaker|oraimo)\b/i.test(q)) category = 'Headsets & Audio';
   return { brand, category };
 }
-import crypto from 'crypto';
-
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
-
-const ALLOWED_TYPES = [
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/heic',
-  'image/heif',
-];
 
 const notebookExtractionSchema = {
   type: 'object',
@@ -75,6 +80,13 @@ const notebookExtractionSchema = {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!process.env.GEMINI_API_KEY) {
+      return NextResponse.json(
+        { error: 'GEMINI_API_KEY is missing in environment variables.' },
+        { status: 500 }
+      );
+    }
+
     const formData = await req.formData();
     const file = formData.get('image') as File | null;
 
@@ -85,9 +97,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
+    const mimeType = file.type || 'image/jpeg';
+    if (!ALLOWED_TYPES.includes(mimeType) && !mimeType.startsWith('image/')) {
       return NextResponse.json(
-        { error: `Unsupported file type: ${file.type}` },
+        { error: `Unsupported file type: ${mimeType}` },
         { status: 400 }
       );
     }
@@ -101,12 +114,13 @@ export async function POST(req: NextRequest) {
       .digest('hex')
       .slice(0, 16)}-${Date.now().toString().slice(-6)}`;
 
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await ai.models.generateContent({
       model: 'gemini-2.5-flash',
       contents: [
         {
           inlineData: {
-            mimeType: file.type,
+            mimeType,
             data: base64Data,
           },
         },
@@ -165,7 +179,6 @@ Choose category from: ${GADGET_CATEGORIES.join(', ')}.`,
       const qty = Math.max(1, Number(line.quantity) || 1);
       const priceNgn = Math.max(0, Number(line.unitPriceNgn) || 0);
 
-      // Fuzzy match existing product by model words + storage/color
       const nameTokens = cleanName
         .toLowerCase()
         .split(/\s+/)

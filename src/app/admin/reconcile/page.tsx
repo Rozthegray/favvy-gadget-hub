@@ -103,7 +103,17 @@ export default function WeeklyReconcilePage() {
         method: 'POST',
         body: fd,
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(
+          res.status === 413
+            ? "Image file is too large (over 4.5MB). Please crop or compress the photo and retry."
+            : `Server returned HTTP ${res.status}. Please refresh and try again.`
+        );
+      }
 
       if (!res.ok) throw new Error(data.error || 'Could not scan image');
 
