@@ -174,7 +174,7 @@ export default async function StorefrontHome() {
         <HeroSlider />
 
         {/* 2. 4-Column Trust & Service Strip */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 py-2">
+        <section className="grid grid-cols-4 gap-2 sm:gap-6 lg:gap-8 py-2">
           {[
             {
               icon: Headphones,
@@ -197,15 +197,15 @@ export default async function StorefrontHome() {
               desc: 'Same-day Lagos dispatch & nationwide shipping.',
             },
           ].map((item) => (
-            <div key={item.title} className="flex items-start gap-3.5">
+            <div key={item.title} className="flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-2 sm:gap-3.5 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-[transparent] text-[#F5C71A] flex items-center justify-center shrink-0">
                 <item.icon className="w-5 h-5" />
               </div>
               <div className="space-y-0.5">
-                <h3 className="font-jakarta text-sm font-bold text-[#0A0A0A] leading-snug">
+                <h3 className="font-jakarta text-[11px] sm:text-sm font-bold text-[#0A0A0A] leading-tight">
                   {item.title}
                 </h3>
-                <p className="text-xs text-neutral-500 leading-relaxed">
+                <p className="hidden sm:block text-xs text-neutral-500 leading-relaxed">
                   {item.desc}
                 </p>
               </div>
