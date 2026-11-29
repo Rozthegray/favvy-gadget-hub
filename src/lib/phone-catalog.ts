@@ -17,8 +17,7 @@ export interface SearchSuggestion {
   thumbnail?: string;
 }
 
-const DEFAULT_FALLBACK_IMG =
-  'https://images.unsplash.com/photo-1695048133142-1a20484d2569?w=800&q=80';
+const DEFAULT_FALLBACK_IMG = '/showcase/apple-iphone-18-pro-max.png';
 
 const hydrateJsonSchema = {
   type: 'object',
@@ -65,14 +64,9 @@ async function safeFetchJson(url: string, headers: Record<string, string> = {}) 
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
     const res = await fetch(url, { headers, signal: controller.signal });
-    if (!res.ok) {
-      console.warn(`⚠️ API ${res.status} on ${url.split('?')[0]} — falling back...`);
-      return null;
-    }
+    if (!res.ok) return null;
     return await res.json();
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    console.warn(`⚠️ API network/timeout on ${url.split('?')[0]}:`, msg);
+  } catch {
     return null;
   } finally {
     clearTimeout(timer);
@@ -83,7 +77,7 @@ export async function searchPhoneCatalog(query: string): Promise<SearchSuggestio
   const q = query.trim();
   if (q.length < 2) return [];
 
-  // 0. Local MasterDevice Cache (0ms, $0)
+  // 0. Local MasterDevice Cache (0ms)
   const localHits = await prisma.masterDevice.findMany({
     where: {
       OR: [
@@ -106,9 +100,9 @@ export async function searchPhoneCatalog(query: string): Promise<SearchSuggestio
     };
   });
 
-  if (results.length >= 4) return results;
+  if (results.length >= 5) return results;
 
-  // 1. TechSpecs API (Requires BOTH x-api-id and x-api-key)
+  // 1. TechSpecs API
   if (process.env.TECHSPECS_API_ID && process.env.TECHSPECS_API_KEY) {
     const json = await safeFetchJson(
       `https://api.techspecs.io/v5/products/search?query=${encodeURIComponent(q)}`,
@@ -135,11 +129,10 @@ export async function searchPhoneCatalog(query: string): Promise<SearchSuggestio
         });
       }
     }
-    if (results.length > 0) return results;
   }
 
-  // 2. Fallback to MobileAPI (Requires ONLY Bearer API Key)
-  if (process.env.MOBILEAPI_KEY) {
+  // 2. MobileAPI
+  if (results.length < 3 && process.env.MOBILEAPI_KEY) {
     const json = await safeFetchJson(
       `https://api.mobileapi.dev/devices/search/?name=${encodeURIComponent(q)}`,
       {
@@ -162,19 +155,57 @@ export async function searchPhoneCatalog(query: string): Promise<SearchSuggestio
         });
       }
     }
-    if (results.length > 0) return results;
   }
 
-  // 3. Final Fallback: Gemini
-  results.push({
-    source: 'AI_FALLBACK',
-    externalId: toSlug(q),
-    slug: toSlug(q),
-    brand: q.split(' ')[0] || 'Gadget',
-    modelName: q,
-  });
+  // 3. Gemini Multi-Category Suggestions (Laptops, Oraimo, Smart TVs, Audio, Consoles)
+  if (results.length < 4 && process.env.GEMINI_API_KEY) {
+    try {
+      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+      const resp = await ai.models.generateContent({
+        model: 'gemini-2.5-flash',
+        contents: `Suggest up to 5 real, popular commercial product models matching "${q}" across phones, laptops (Dell, HP, MacBook, Lenovo, ASUS, Acer), Oraimo accessories (earbuds, powerbanks, smartwatches, speakers), or Smart TVs (Hisense, LG, Samsung, TCL, Sony).
+Return ONLY valid JSON array of objects with keys: "brand" and "modelName".`,
+        config: { responseMimeType: 'application/json' },
+      });
 
-  return results;
+      if (resp.text) {
+        const list = JSON.parse(resp.text);
+        if (Array.isArray(list)) {
+          for (const item of list.slice(0, 5)) {
+            const brand = String(item.brand || q.split(' ')[0] || 'Gadget').trim();
+            const modelName = String(item.modelName || '').trim();
+            if (!modelName) continue;
+            const slug = toSlug(modelName);
+            if (!results.some((r) => r.slug === slug)) {
+              results.push({
+                source: 'AI_FALLBACK',
+                externalId: slug,
+                slug,
+                brand,
+                modelName,
+              });
+            }
+          }
+        }
+      }
+    } catch {
+      // Fall back cleanly below
+    }
+  }
+
+  // Always allow direct creation of the exact typed string
+  const exactSlug = toSlug(q);
+  if (!results.some((r) => r.slug === exactSlug)) {
+    results.push({
+      source: 'AI_FALLBACK',
+      externalId: exactSlug,
+      slug: exactSlug,
+      brand: q.split(' ')[0] || 'Gadget',
+      modelName: q,
+    });
+  }
+
+  return results.slice(0, 7);
 }
 
 export async function hydrateMasterDevice(suggestion: SearchSuggestion) {
@@ -188,7 +219,6 @@ export async function hydrateMasterDevice(suggestion: SearchSuggestion) {
   let brand = suggestion.brand;
   let modelName = suggestion.modelName;
 
-  // Attempt 1: TechSpecs Detail
   if (
     suggestion.source === 'TECHSPECS' &&
     process.env.TECHSPECS_API_ID &&
@@ -233,63 +263,12 @@ export async function hydrateMasterDevice(suggestion: SearchSuggestion) {
     }
   }
 
-  // Attempt 2: MobileAPI Detail
-  if (rawColors.length === 0 && process.env.MOBILEAPI_KEY) {
-    let mobileId = suggestion.source === 'MOBILEAPI' ? suggestion.externalId : null;
-
-    if (!mobileId) {
-      const searchJson = await safeFetchJson(
-        `https://api.mobileapi.dev/devices/search/?name=${encodeURIComponent(modelName)}`,
-        { Authorization: `Bearer ${process.env.MOBILEAPI_KEY}` }
-      );
-      const firstHit = (searchJson?.results || searchJson?.devices || [])[0];
-      if (firstHit?.id) mobileId = String(firstHit.id);
-    }
-
-    if (mobileId) {
-      const d = await safeFetchJson(
-        `https://api.mobileapi.dev/devices/${mobileId}/`,
-        { Authorization: `Bearer ${process.env.MOBILEAPI_KEY}` }
-      );
-
-      if (d) {
-        specsJson = {
-          Chip: d.hardware || d.chipset || 'Standard',
-          Display: d.screen_resolution || d.display || 'HD Display',
-          Camera: d.camera || 'Pro Camera',
-          Battery: d.battery_capacity || 'Standard',
-        };
-
-        let cachedThumb = DEFAULT_FALLBACK_IMG;
-        if (d.image_url) {
-          try {
-            cachedThumb = await uploadImageFromUrl(d.image_url, suggestion.slug);
-          } catch {
-            cachedThumb = d.image_url;
-          }
-        }
-
-        const colorNames = String(d.colors || 'Black, White')
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean);
-
-        rawColors = colorNames.map((name) => ({
-          name,
-          hex: guessHex(name),
-          imageUrl: cachedThumb,
-        }));
-      }
-    }
-  }
-
-  // Attempt 3: Gemini Fallback
   if (rawColors.length === 0 && process.env.GEMINI_API_KEY) {
     try {
       const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
       const res = await ai.models.generateContent({
         model: 'gemini-2.5-flash',
-        contents: `Return the official brand, exact model name, 4 core specs, and official factory colorways (with hex codes) for: "${modelName}".`,
+        contents: `Return the official brand, exact model name, 4 core specs (use Chip, Display, Camera, Battery keys — for Laptops put Processor/RAM/Storage/Display; for Smart TVs put Resolution/Panel/Smart OS/Ports; for Oraimo/Audio put Driver/Battery/Connectivity/Feature), and official factory colorways (with hex codes) for: "${modelName}".`,
         config: {
           responseMimeType: 'application/json',
           responseJsonSchema: hydrateJsonSchema,
@@ -305,8 +284,8 @@ export async function hydrateMasterDevice(suggestion: SearchSuggestion) {
         hex: c.hex || '#18181B',
         imageUrl: suggestion.thumbnail || DEFAULT_FALLBACK_IMG,
       }));
-    } catch (e) {
-      console.warn('⚠️ Gemini fallback failed:', e);
+    } catch {
+      // Fallback below
     }
   }
 
@@ -314,7 +293,7 @@ export async function hydrateMasterDevice(suggestion: SearchSuggestion) {
     specsJson = {
       Chip: 'Standard',
       Display: 'HD Display',
-      Camera: 'Pro Camera',
+      Camera: 'Pro / Standard',
       Battery: 'Tested OK',
     };
   }
@@ -332,19 +311,4 @@ export async function hydrateMasterDevice(suggestion: SearchSuggestion) {
       officialColors: rawColors as unknown as object,
     },
   });
-}
-
-function guessHex(colorName: string): string {
-  const lower = colorName.toLowerCase();
-  if (lower.includes('black') || lower.includes('obsidian') || lower.includes('midnight'))
-    return '#18181B';
-  if (lower.includes('white') || lower.includes('starlight') || lower.includes('silver'))
-    return '#F4F4F5';
-  if (lower.includes('gold') || lower.includes('desert') || lower.includes('yellow'))
-    return '#D4AF37';
-  if (lower.includes('blue') || lower.includes('ultramarine')) return '#2563EB';
-  if (lower.includes('green') || lower.includes('teal')) return '#16A34A';
-  if (lower.includes('purple') || lower.includes('violet')) return '#7C3AED';
-  if (lower.includes('pink') || lower.includes('red')) return '#E11D48';
-  return '#A1A1AA';
 }

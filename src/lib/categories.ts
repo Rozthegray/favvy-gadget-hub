@@ -8,6 +8,7 @@ export const GADGET_CATEGORIES = [
   'Apple Watches',
   'Speakers',
   'Accessories',
+  'Smart TVs',
 ] as const;
 
 export type GadgetCategory = (typeof GADGET_CATEGORIES)[number];

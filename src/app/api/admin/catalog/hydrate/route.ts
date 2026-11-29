@@ -25,9 +25,18 @@ function detectCategoryAndBrand(text: string, fallbackBrand: string): {
   } else if (/\binfinix\b/i.test(q)) brand = 'Infinix';
   else if (/\btecno\b/i.test(q)) brand = 'Tecno';
   else if (/\bhuawei\b/i.test(q)) brand = 'Huawei';
+  else if (/\boraimo\b/i.test(q)) brand = 'Oraimo';
+  else if (/\bhisense\b/i.test(q)) brand = 'Hisense';
+  else if (/\blg\b/i.test(q)) brand = 'LG';
+  else if (/\btcl\b/i.test(q)) brand = 'TCL';
+  else if (/\bskyworth\b/i.test(q)) brand = 'Skyworth';
+  else if (/\bacer\b/i.test(q)) brand = 'Acer';
+  else if (/\bmsi\b/i.test(q)) brand = 'MSI';
 
   let category = 'Phones';
-  if (/\b(ps5|playstation|xbox|console|controller|dualsense|gaming)\b/i.test(q)) {
+  if (/\b(smart tv|oled tv|qled|uhd tv|4k tv|television|hisense|bravia|lg tv|tcl tv|\d{2}\s?(inch|"|in)\s?tv)\b/i.test(q)) {
+    category = 'Smart TVs';
+  } else if (/\b(ps5|playstation|xbox|console|controller|dualsense|gaming)\b/i.test(q)) {
     category = 'Gaming (PS5)';
   } else if (/\b(macbook|laptop|notebook|thinkpad|ideapad|pavilion|xps|latitude|zenbook|rog)\b/i.test(q)) {
     category = 'Laptops & MacBooks';
@@ -37,7 +46,7 @@ function detectCategoryAndBrand(text: string, fallbackBrand: string): {
     category = 'Apple Watches';
   } else if (/\b(speaker|jbl|flip|charge|partybox)\b/i.test(q)) {
     category = 'Speakers';
-  } else if (/\b(airpods|headset|headphone|earbud|buds|xm5|xm6|beats)\b/i.test(q)) {
+  } else if (/\b(oraimo|airpods|freepods|spacebox|powerbank|power bank|headset|headphone|earbud|buds|xm5|xm6|beats|charger)\b/i.test(q)) {
     category = 'Headsets & Audio';
   }
 
