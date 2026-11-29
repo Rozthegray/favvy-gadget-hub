@@ -470,7 +470,7 @@ export default function QuickRestockPage() {
                 <img
                   src={previewImage}
                   alt={productName || device.modelName}
-                  className="max-h-44 w-auto object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,0.12)]"
+                  className="h-56 sm:h-64 w-full object-contain drop-shadow-[0_14px_22px_rgba(0,0,0,0.14)]"
                 />
                 <label className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-zinc-300 hover:border-black px-3 py-1.5 text-[11px] font-bold cursor-pointer transition">
                   {uploadingPhoto ? (

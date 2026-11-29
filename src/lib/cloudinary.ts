@@ -28,7 +28,8 @@ export async function uploadDeviceImage(
         resource_type: 'image',
         format: 'png',
         transformation: [
-          { width: 1200, crop: 'limit' },
+          { width: 1400, crop: 'limit' },
+          { effect: 'sharpen:60' },
           { quality: 'auto:best' },
         ],
       },
@@ -59,9 +60,11 @@ export async function uploadImageFromUrl(
     public_id: cleanSlug || 'catalog-item',
     overwrite: true,
     resource_type: 'image',
+    format: 'png',
     transformation: [
-      { width: 1400, crop: 'limit' },
-      { quality: 'auto:best', fetch_format: 'auto' },
+      { width: 1400, height: 1400, crop: 'limit' },
+      { effect: 'sharpen:70' },
+      { quality: 'auto:best' },
     ],
   });
 

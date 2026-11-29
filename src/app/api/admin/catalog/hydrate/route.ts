@@ -44,7 +44,18 @@ function detectCategoryAndBrand(text: string, fallbackBrand: string): {
   return { brand, category };
 }
 
-async function findDeviceImageUrl(modelName: string, brand: string, category: string): Promise<string | null> {
+function isLowResUrl(url?: string): boolean {
+  if (!url) return true;
+  if (url.includes('images.unsplash.com')) return true;
+  if (/gsmarena\.com\/vv\/bigpic|thumb|small|_s\.|_t\.|150x|200x|250x/i.test(url)) return true;
+  return false;
+}
+
+async function findHighResDeviceImage(
+  modelName: string,
+  brand: string,
+  category: string
+): Promise<string | null> {
   if (process.env.SERPER_API_KEY) {
     try {
       const res = await fetch('https://google.serper.dev/images', {
@@ -54,31 +65,44 @@ async function findDeviceImageUrl(modelName: string, brand: string, category: st
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          q: `${brand} ${modelName} product photo clean background`,
-          num: 4,
+          q: `${brand} ${modelName} official product render white background high resolution`,
+          num: 10,
         }),
       });
+
       if (res.ok) {
         const data = await res.json();
-        const firstImg = (data?.images || []).find(
-          (img: { imageUrl?: string }) =>
-            img.imageUrl &&
-            /^https?:\/\//i.test(img.imageUrl) &&
-            !/lookaside|fbsbx|tiktok/i.test(img.imageUrl)
-        );
-        if (firstImg?.imageUrl) {
+        const candidates = (data?.images || [])
+          .filter(
+            (img: { imageUrl?: string; imageWidth?: number; imageHeight?: number }) =>
+              img.imageUrl &&
+              /^https?:\/\//i.test(img.imageUrl) &&
+              !/lookaside|fbsbx|tiktok|instagram|encrypted-tbn0/i.test(img.imageUrl) &&
+              (img.imageWidth || 800) >= 600 &&
+              (img.imageHeight || 800) >= 600
+          )
+          .sort(
+            (
+              a: { imageWidth?: number; imageHeight?: number },
+              b: { imageWidth?: number; imageHeight?: number }
+            ) =>
+              (b.imageWidth || 0) * (b.imageHeight || 0) -
+              (a.imageWidth || 0) * (a.imageHeight || 0)
+          );
+
+        for (const candidate of candidates.slice(0, 3)) {
           try {
             return await uploadImageFromUrl(
-              firstImg.imageUrl,
-              `${brand}-${modelName}`.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+              candidate.imageUrl,
+              `${brand}-${modelName}-hd`.toLowerCase().replace(/[^a-z0-9]+/g, '-')
             );
           } catch {
-            return firstImg.imageUrl;
+            // Try next candidate if host blocks hotlink fetch
           }
         }
       }
     } catch {
-      // Fall back below
+      // Fall back to crisp local studio assets
     }
   }
 
@@ -95,7 +119,7 @@ async function findDeviceImageUrl(modelName: string, brand: string, category: st
   if (q.includes('headset') || q.includes('sony') || category === 'Headsets & Audio') {
     return '/showcase/sony-wh-1000xm6.png';
   }
-  return null;
+  return '/showcase/apple-iphone-18-pro-max.png';
 }
 
 export async function POST(req: NextRequest) {
@@ -127,26 +151,24 @@ export async function POST(req: NextRequest) {
     );
 
     let colors = (master.officialColors as unknown as OfficialColor[]) || [];
-    const hasRealImage = colors.some(
-      (c) => c.imageUrl && !c.imageUrl.includes('images.unsplash.com')
-    );
+    const needsHdImage =
+      colors.length === 0 || colors.every((c) => isLowResUrl(c.imageUrl));
 
-    if (!hasRealImage) {
-      const fetchedImg = await findDeviceImageUrl(
+    if (needsHdImage) {
+      const hdImg = await findHighResDeviceImage(
         master.modelName,
         detected.brand,
         detected.category
       );
-      if (fetchedImg) {
-        colors = (colors.length > 0 ? colors : [{ name: 'Black', hex: '#18181B', imageUrl: fetchedImg }]).map(
-          (c) => ({
-            ...c,
-            imageUrl:
-              c.imageUrl && !c.imageUrl.includes('images.unsplash.com')
-                ? c.imageUrl
-                : fetchedImg,
-          })
-        );
+      if (hdImg) {
+        colors = (
+          colors.length > 0
+            ? colors
+            : [{ name: 'Black', hex: '#18181B', imageUrl: hdImg }]
+        ).map((c) => ({
+          ...c,
+          imageUrl: isLowResUrl(c.imageUrl) ? hdImg : c.imageUrl,
+        }));
       }
     }
 
