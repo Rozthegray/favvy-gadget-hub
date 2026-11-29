@@ -1,7 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Camera, Sparkles, Check, Loader2, CheckCircle2 } from 'lucide-react';
+import Link from 'next/link';
+import {
+  Camera,
+  Sparkles,
+  Check,
+  Loader2,
+  CheckCircle2,
+  ExternalLink,
+} from 'lucide-react';
 import { DEVICE_COLOR_PRESETS } from '@/lib/device-presets';
 
 const SIMPLE_COLORS = [
@@ -26,7 +34,10 @@ export default function EasyAddProductPage() {
   const [preview, setPreview] = useState('');
   const [scanning, setScanning] = useState(false);
   const [posting, setPosting] = useState(false);
-  const [doneMsg, setDoneMsg] = useState('');
+  const [createdProduct, setCreatedProduct] = useState<{
+    name: string;
+    slug: string;
+  } | null>(null);
   const [error, setError] = useState('');
 
   const [name, setName] = useState('');
@@ -46,7 +57,7 @@ export default function EasyAddProductPage() {
       Display: 'HD',
       Camera: 'Pro',
       Battery: 'Tested OK',
-    },
+    } as Record<string, string>,
   });
 
   const toggleColor = (colorName: string) => {
@@ -72,7 +83,7 @@ export default function EasyAddProductPage() {
     setFile(picked);
     setPreview(URL.createObjectURL(picked));
     setError('');
-    setDoneMsg('');
+    setCreatedProduct(null);
     setScanning(true);
 
     try {
@@ -106,9 +117,19 @@ export default function EasyAddProductPage() {
           slug: data.slug || '',
           brand: data.brand || 'Apple',
           category: data.category || 'Phones',
-          storage: data.storage || '',
-          description: data.description || aiMeta.description,
-          specs: data.specs || aiMeta.specs,
+          storage: data.storage || '256GB',
+          description:
+            data.description ||
+            'Verified original gadget in excellent working condition.',
+          specs:
+            data.specs && typeof data.specs === 'object'
+              ? data.specs
+              : {
+                  Chip: 'Standard',
+                  Display: 'HD',
+                  Camera: 'Pro',
+                  Battery: 'Tested OK',
+                },
         });
       }
     } catch {
@@ -142,18 +163,23 @@ export default function EasyAddProductPage() {
       const upData = await upRes.json();
       if (!upRes.ok) throw new Error(upData.error || 'Photo upload failed');
 
+      const parsedPriceNgn = Number(priceNgn);
+      const parsedStock = Math.max(1, Number(stockCount) || 1);
+
       const res = await fetch('/api/products', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name,
+          name: name.trim(),
           slug: cleanSlug,
-          brand: aiMeta.brand,
-          category: aiMeta.category,
+          brand: aiMeta.brand || 'Apple',
+          category: aiMeta.category || 'Phones',
           condition,
-          description: aiMeta.description,
-          priceKobo: Math.round(Number(priceNgn) * 100),
-          stockCount: Number(stockCount) || 1,
+          description:
+            aiMeta.description ||
+            `${name.trim()} in ${selectedColors.join(', ')} (${condition.replace(/_/g, ' ')}).`,
+          priceKobo: Math.round(parsedPriceNgn * 100),
+          stockCount: parsedStock,
           storage: aiMeta.storage || undefined,
           color: selectedColors.join(', '),
           specs: aiMeta.specs,
@@ -165,9 +191,13 @@ export default function EasyAddProductPage() {
       const created = await res.json();
       if (!res.ok) throw new Error(created.error || 'Could not post item');
 
-      setDoneMsg(`"${name}" is now LIVE on the store!`);
+      setCreatedProduct({
+        name: created.product?.name || name.trim(),
+        slug: created.product?.slug || cleanSlug,
+      });
       setName('');
       setPriceNgn('');
+      setStockCount('1');
       setFile(null);
       setPreview('');
     } catch (err: unknown) {
@@ -184,7 +214,7 @@ export default function EasyAddProductPage() {
       <div className="max-w-xl mx-auto space-y-6">
         <div className="text-center space-y-1">
           <span className="text-xs font-extrabold uppercase tracking-widest text-[#B89225]">
-            Quick Post
+            AI Snap-to-List
           </span>
           <h1 className="text-2xl font-extrabold">Add New Gadget</h1>
           <p className="text-sm text-zinc-500">
@@ -192,10 +222,19 @@ export default function EasyAddProductPage() {
           </p>
         </div>
 
-        {doneMsg && (
-          <div className="rounded-2xl bg-black text-[#F5C518] p-4 text-sm font-bold flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 shrink-0" />
-            {doneMsg}
+        {createdProduct && (
+          <div className="rounded-2xl bg-black text-[#F5C518] p-4 text-sm font-bold flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+              &ldquo;{createdProduct.name}&rdquo; is now LIVE on the store!
+            </span>
+            <Link
+              href={`/product/${createdProduct.slug}`}
+              className="inline-flex items-center gap-1 underline text-xs text-white shrink-0"
+            >
+              View Item
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
           </div>
         )}
 

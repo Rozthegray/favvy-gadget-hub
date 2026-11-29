@@ -13,15 +13,15 @@ const BulkStockSchema = z.object({
     'UK_USED_GRADE_A',
     'UK_USED_GRADE_B',
   ]),
-  storage: z.string().min(2),
+  storage: z.string().min(1),
   priceNgn: z.number().positive(),
   batteryHealth: z.number().int().min(50).max(100).optional(),
-  customPhotoUrl: z.string().url().optional(),
+  customPhotoUrl: z.string().min(1).optional(),
   colorStocks: z
     .array(
       z.object({
         colorName: z.string().min(1),
-        imageUrl: z.string().url(),
+        imageUrl: z.string().optional().default(''),
         qty: z.number().int().nonnegative(),
       })
     )
@@ -61,6 +61,14 @@ export async function POST(req: NextRequest) {
     const finalCategory = data.category || master.category;
     const priceKobo = Math.round(data.priceNgn * 100);
     const batchRef = crypto.randomUUID().slice(0, 8).toUpperCase();
+    const fallbackImg =
+      data.customPhotoUrl ||
+      (Array.isArray(master.officialColors)
+        ? (master.officialColors as Array<{ imageUrl?: string }>).find(
+            (c) => c.imageUrl
+          )?.imageUrl
+        : '') ||
+      '/posters/iphone-18-pro.jpg';
 
     const updatedProducts = await prisma.$transaction(
       async (tx) => {
@@ -73,7 +81,8 @@ export async function POST(req: NextRequest) {
               .replace(/[^a-z0-9]+/g, '-')
               .replace(/^-|-$/g, '');
 
-          const finalImage = data.customPhotoUrl || item.imageUrl;
+          const finalImage =
+            data.customPhotoUrl || item.imageUrl || fallbackImg;
 
           const product = await tx.product.upsert({
             where: { slug },
@@ -82,6 +91,7 @@ export async function POST(req: NextRequest) {
               priceKobo,
               stockCount: { increment: item.qty },
               images: [finalImage],
+              isActive: true,
               ...(data.batteryHealth
                 ? { batteryHealth: data.batteryHealth }
                 : {}),
@@ -99,7 +109,12 @@ export async function POST(req: NextRequest) {
               storage: data.storage,
               color: item.colorName,
               batteryHealth: data.batteryHealth,
-              specs: master.specsJson as object,
+              specs: (master.specsJson as object) || {
+                Chip: 'Verified',
+                Display: 'OLED / Retina',
+                Camera: 'Pro System',
+                Battery: 'Tested OK',
+              },
               images: [finalImage],
               isFeatured: true,
               isActive: true,
@@ -113,7 +128,7 @@ export async function POST(req: NextRequest) {
               type: 'RESTOCK',
               qtyDelta: item.qty,
               unitValueKobo: priceKobo,
-              note: `Auto-hydrated restock (+${item.qty} ${item.colorName})`,
+              note: `Quick Restock (+${item.qty} ${item.colorName})`,
             },
           });
 

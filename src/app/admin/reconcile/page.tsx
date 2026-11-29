@@ -9,12 +9,20 @@ import {
   CheckCircle2,
   Loader2,
   ArrowLeft,
+  PlusCircle,
 } from 'lucide-react';
 import { formatNaira } from '@/lib/format';
+import { GADGET_CATEGORIES } from '@/lib/categories';
 
 interface StagingRow {
   lineIndex: number;
   approved: boolean;
+  createNewProduct?: boolean;
+  newProductName?: string;
+  newProductBrand?: string;
+  newProductCategory?: string;
+  newProductCondition?: 'BRAND_NEW' | 'OPEN_BOX' | 'UK_USED_GRADE_A' | 'UK_USED_GRADE_B';
+  newPriceNgn?: number;
   sourceType: string;
   action: string;
   rawText: string;
@@ -58,8 +66,26 @@ export default function WeeklyReconcilePage() {
 
       if (!res.ok) throw new Error(data.error || 'Could not scan image');
 
+      const enriched: StagingRow[] = (data.rows || []).map(
+        (r: StagingRow, i: number) => ({
+          ...r,
+          lineIndex: r.lineIndex ?? i,
+          createNewProduct: !r.matchedProductId,
+          newProductName: r.matchedProductName || r.rawText,
+          newProductBrand:
+            (r.matchedProductName || r.rawText).split(/\s+/)[0] || 'Apple',
+          newProductCategory: 'Phones',
+          newProductCondition: 'UK_USED_GRADE_A',
+          newPriceNgn:
+            r.unitValueKobo && r.unitValueKobo > 0
+              ? Math.round(r.unitValueKobo / 100)
+              : 250000,
+          approved: Boolean(r.matchedProductId) ? r.approved : true,
+        })
+      );
+
       setBatchId(data.batchId);
-      setRows(data.rows || []);
+      setRows(enriched);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Scan failed');
     } finally {
@@ -67,11 +93,9 @@ export default function WeeklyReconcilePage() {
     }
   };
 
-  const toggleRow = (idx: number) => {
+  const updateRow = (idx: number, patch: Partial<StagingRow>) => {
     setRows((prev) =>
-      prev.map((r) =>
-        r.lineIndex === idx ? { ...r, approved: !r.approved } : r
-      )
+      prev.map((r) => (r.lineIndex === idx ? { ...r, ...patch } : r))
     );
   };
 
@@ -90,7 +114,7 @@ export default function WeeklyReconcilePage() {
       if (!res.ok) throw new Error(data.error || 'Commit failed');
 
       setSuccess(
-        `Done! ${data.committedCount} stock update(s) synced to live inventory.`
+        `Done! ${data.committedCount} product & stock update(s) synced to live inventory.`
       );
       setRows([]);
       setBatchId('');
@@ -102,7 +126,7 @@ export default function WeeklyReconcilePage() {
   };
 
   const approvedCount = rows.filter(
-    (r) => r.approved && r.matchedProductId
+    (r) => r.approved && (r.matchedProductId || r.createNewProduct)
   ).length;
 
   return (
@@ -117,8 +141,8 @@ export default function WeeklyReconcilePage() {
               Notebook &amp; Screenshot Sync
             </h1>
             <p className="text-sm text-zinc-400 mt-1">
-              Upload a photo of your sales book or WhatsApp receipts. Duplicates
-              are flagged before updating stock.
+              Upload a photo of your sales book or WhatsApp receipts. Unlisted
+              devices can be created directly into your catalog.
             </p>
           </div>
           <Link
@@ -137,9 +161,14 @@ export default function WeeklyReconcilePage() {
         )}
 
         {success && (
-          <div className="rounded-2xl bg-[#F5C518]/15 border border-[#F5C518]/50 text-[#F5C518] p-4 text-sm font-bold flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 shrink-0" />
-            {success}
+          <div className="rounded-2xl bg-[#F5C518]/15 border border-[#F5C518]/50 text-[#F5C518] p-4 text-sm font-bold flex items-center justify-between gap-3">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="w-5 h-5 shrink-0" />
+              {success}
+            </span>
+            <Link href="/admin/inventory" className="underline text-xs text-white">
+              View Inventory →
+            </Link>
           </div>
         )}
 
@@ -176,7 +205,7 @@ export default function WeeklyReconcilePage() {
 
         {rows.length > 0 && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4">
               <h2 className="text-lg font-extrabold">
                 Review Extracted Lines ({approvedCount} selected)
               </h2>
@@ -198,83 +227,142 @@ export default function WeeklyReconcilePage() {
             </div>
 
             <div className="space-y-3">
-              {rows.map((row) => (
-                <div
-                  key={row.lineIndex}
-                  onClick={() =>
-                    row.matchedProductId && toggleRow(row.lineIndex)
-                  }
-                  className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-pointer transition ${
-                    row.approved
-                      ? 'border-[#F5C518]/60 bg-zinc-950'
-                      : 'border-zinc-800 bg-black opacity-60'
-                  }`}
-                >
-                  <div className="flex items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={row.approved}
-                      disabled={!row.matchedProductId}
-                      onChange={() => {}}
-                      className="mt-1 accent-[#F5C518] w-4 h-4"
-                    />
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-bold text-sm text-white">
-                          {row.matchedProductName}
-                        </span>
-                        <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-bold text-zinc-300">
-                          {row.sourceType === 'TALLY'
-                            ? 'Shelf Count'
-                            : row.action.replace('_', ' ')}
-                        </span>
-                        {row.possibleDuplicate && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[11px] font-bold">
-                            <AlertTriangle className="w-3 h-3" />
-                            Possible Duplicate
-                          </span>
-                        )}
-                        {!row.matchedProductId && (
-                          <span className="rounded-full bg-rose-500/20 text-rose-300 px-2 py-0.5 text-[11px] font-bold">
-                            Not in Catalog
-                          </span>
-                        )}
+              {rows.map((row) => {
+                const isNew = !row.matchedProductId;
+                return (
+                  <div
+                    key={row.lineIndex}
+                    className={`rounded-2xl border p-4 space-y-3 transition ${
+                      row.approved
+                        ? 'border-[#F5C518]/60 bg-zinc-950'
+                        : 'border-zinc-800 bg-black opacity-60'
+                    }`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={row.approved}
+                          onChange={() =>
+                            updateRow(row.lineIndex, {
+                              approved: !row.approved,
+                              createNewProduct: isNew ? !row.approved : false,
+                            })
+                          }
+                          className="mt-1 accent-[#F5C518] w-4 h-4 cursor-pointer"
+                        />
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-sm text-white">
+                              {row.matchedProductName || row.rawText}
+                            </span>
+                            <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-[11px] font-bold text-zinc-300">
+                              {row.sourceType === 'TALLY'
+                                ? 'Shelf Count'
+                                : row.action.replace('_', ' ')}
+                            </span>
+                            {row.possibleDuplicate && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[11px] font-bold">
+                                <AlertTriangle className="w-3 h-3" />
+                                Possible Duplicate
+                              </span>
+                            )}
+                            {isNew && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#F5C518]/20 text-[#F5C518] px-2 py-0.5 text-[11px] font-bold">
+                                <PlusCircle className="w-3 h-3" />
+                                New Product
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-zinc-400">
+                            From photo: &ldquo;{row.rawText}&rdquo;
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-xs text-zinc-400">
-                        From photo: &ldquo;{row.rawText}&rdquo;
-                      </p>
-                    </div>
-                  </div>
 
-                  <div className="text-right shrink-0">
-                    {row.sourceType === 'TALLY' && row.systemStock !== null ? (
-                      <p className="text-xs text-zinc-400">
-                        System: <b className="text-white">{row.systemStock}</b>{' '}
-                        | Photo: <b className="text-white">{row.photoQty}</b>
-                      </p>
-                    ) : (
-                      <p className="text-xs text-zinc-400">
-                        Value:{' '}
-                        <b className="text-white">
-                          {formatNaira(row.unitValueKobo)}
-                        </b>
-                      </p>
+                      <div className="text-right shrink-0">
+                        <p className="text-xs text-zinc-400">
+                          Value:{' '}
+                          <b className="text-white">
+                            {formatNaira(
+                              isNew && row.newPriceNgn
+                                ? row.newPriceNgn * 100
+                                : row.unitValueKobo
+                            )}
+                          </b>
+                        </p>
+                        <p
+                          className={`text-base font-extrabold ${
+                            (isNew ? Math.max(1, row.photoQty || 1) : row.qtyDelta) > 0
+                              ? 'text-emerald-400'
+                              : 'text-rose-400'
+                          }`}
+                        >
+                          {isNew
+                            ? `+${Math.max(1, row.photoQty || 1)} New Stock`
+                            : row.qtyDelta > 0
+                            ? `+${row.qtyDelta} Stock`
+                            : `${row.qtyDelta} Stock`}
+                        </p>
+                      </div>
+                    </div>
+
+                    {isNew && row.approved && (
+                      <div className="pt-3 border-t border-zinc-800 grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                        <input
+                          type="text"
+                          value={row.newProductName || ''}
+                          onChange={(e) =>
+                            updateRow(row.lineIndex, {
+                              newProductName: e.target.value,
+                            })
+                          }
+                          placeholder="Device name"
+                          className="rounded-xl bg-black border border-zinc-700 px-3 py-2 text-xs font-semibold text-white"
+                        />
+                        <select
+                          value={row.newProductCategory || 'Phones'}
+                          onChange={(e) =>
+                            updateRow(row.lineIndex, {
+                              newProductCategory: e.target.value,
+                            })
+                          }
+                          className="rounded-xl bg-black border border-zinc-700 px-3 py-2 text-xs font-semibold text-white"
+                        >
+                          {GADGET_CATEGORIES.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          value={row.newPriceNgn ?? 250000}
+                          onChange={(e) =>
+                            updateRow(row.lineIndex, {
+                              newPriceNgn: Number(e.target.value),
+                            })
+                          }
+                          placeholder="Price (₦)"
+                          className="rounded-xl bg-black border border-zinc-700 px-3 py-2 text-xs font-semibold text-white"
+                        />
+                        <input
+                          type="number"
+                          min={1}
+                          value={Math.max(1, row.photoQty || 1)}
+                          onChange={(e) =>
+                            updateRow(row.lineIndex, {
+                              photoQty: Math.max(1, Number(e.target.value) || 1),
+                            })
+                          }
+                          placeholder="Qty"
+                          className="rounded-xl bg-black border border-zinc-700 px-3 py-2 text-xs font-semibold text-white"
+                        />
+                      </div>
                     )}
-                    <p
-                      className={`text-base font-extrabold ${
-                        row.qtyDelta > 0
-                          ? 'text-emerald-400'
-                          : row.qtyDelta < 0
-                          ? 'text-rose-400'
-                          : 'text-zinc-500'
-                      }`}
-                    >
-                      {row.qtyDelta > 0 ? `+${row.qtyDelta}` : row.qtyDelta}{' '}
-                      Stock
-                    </p>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

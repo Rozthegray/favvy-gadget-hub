@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { redis } from '@/lib/redis';
+import { getServerSession } from '@/lib/auth';
 import { z } from 'zod';
 import crypto from 'crypto';
 
@@ -16,6 +17,7 @@ const CheckoutSchema = z.object({
     'MANUAL_TRANSFER',
     'WHATSAPP_PAY_ON_DELIVERY',
   ]),
+  transferProofUrl: z.string().min(1).optional(),
   items: z
     .array(
       z.object({
@@ -28,6 +30,7 @@ const CheckoutSchema = z.object({
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getServerSession();
     const body = await req.json();
     const parsed = CheckoutSchema.safeParse(body);
 
@@ -39,6 +42,13 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parsed.data;
+
+    if (data.paymentMethod === 'MANUAL_TRANSFER' && !data.transferProofUrl) {
+      return NextResponse.json(
+        { error: 'Please upload your bank transfer receipt before submitting.' },
+        { status: 400 }
+      );
+    }
 
     const cachedOrder = await redis.get(`order:idem:${data.idempotencyKey}`);
     if (cachedOrder) {
@@ -124,6 +134,7 @@ export async function POST(req: NextRequest) {
           data: {
             orderNumber,
             idempotencyKey: data.idempotencyKey,
+            userId: session?.userId || null,
             customerName: data.customerName,
             customerPhone: data.customerPhone,
             deliveryState: data.deliveryState,
@@ -132,6 +143,7 @@ export async function POST(req: NextRequest) {
             totalAmountKobo,
             paymentMethod: data.paymentMethod,
             paymentRef,
+            transferProofUrl: data.transferProofUrl || null,
             status,
             items: {
               create: orderItemsData,
@@ -147,7 +159,10 @@ export async function POST(req: NextRequest) {
             type: 'SALE_WEB',
             qtyDelta: -item.quantity,
             unitValueKobo: item.priceKobo,
-            note: `Web checkout by ${data.customerName}`,
+            note:
+              data.paymentMethod === 'MANUAL_TRANSFER'
+                ? `Manual bank transfer order by ${data.customerName} (Receipt attached)`
+                : `Web checkout by ${data.customerName}`,
           })),
           skipDuplicates: true,
         });
