@@ -172,7 +172,7 @@ export async function POST(req: NextRequest) {
             email: data.customerEmail,
             amount: result.totalAmountKobo,
             reference: result.paymentRef,
-            callback_url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/dashboard/orders/${result.id}`,
+            callback_url: `${process.env.NEXT_PUBLIC_APP_URL || 'https://favvy-gadget-hub.vercel.app'}/dashboard/orders/${result.id}`,
             metadata: {
               orderId: result.id,
               orderNumber: result.orderNumber,
