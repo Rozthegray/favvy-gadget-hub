@@ -58,7 +58,7 @@ async function stripWithRemoveBg(imageBuffer: Buffer): Promise<Buffer | null> {
   if (!key) return null;
 
   const form = new FormData();
-  form.append('image_file', new Blob([imageBuffer]), 'device.png');
+  form.append('image_file', new Blob([new Uint8Array(imageBuffer)]), 'device.png');
   form.append('size', 'auto');
 
   const res = await fetch('https://api.remove.bg/v1.0/removebg', {
