@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local secrets & macOS binary
+.env
+.env*.local
+scripts/remove-bg

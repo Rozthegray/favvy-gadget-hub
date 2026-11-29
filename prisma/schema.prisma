@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  STAFF
+  ADMIN
+}
+
+enum Condition {
+  BRAND_NEW
+  OPEN_BOX
+  UK_USED_GRADE_A
+  UK_USED_GRADE_B
+}
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  AWAITING_TRANSFER_VERIFICATION
+  PAID
+  PROCESSING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+  DISPUTED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  PAYSTACK
+  MANUAL_TRANSFER
+  WHATSAPP_PAY_ON_DELIVERY
+}
+
+enum MovementType {
+  RESTOCK
+  SALE_WEB
+  SALE_PERSON
+  SWAP_GIVEN
+  SWAP_ACQUIRED
+  ADJUSTMENT
+}
+
+enum BatchStatus {
+  PENDING_REVIEW
+  COMMITTED
+}
+
+model User {
+  id              String    @id @default(cuid())
+  email           String    @unique
+  phone           String?   @unique
+  name            String
+  hashed_password String
+  role            Role      @default(CUSTOMER)
+  isBanned        Boolean   @default(false)
+  orders          Order[]
+  tickets         Ticket[]
+  createdAt       DateTime  @default(now())
+}
+
+model MasterDevice {
+  id             String    @id @default(cuid())
+  slug           String    @unique
+  brand          String
+  modelName      String
+  category       String
+  specsJson      Json
+  officialColors Json
+  inventory      Product[]
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model Product {
+  id             String           @id @default(cuid())
+  slug           String           @unique
+  name           String
+  brand          String
+  category       String
+  condition      Condition
+  description    String
+  priceKobo      Int
+  costPriceKobo  Int?
+  stockCount     Int              @default(1)
+  batteryHealth  Int?
+  storage        String?
+  ram            String?
+  color          String?
+  simType        String?
+  faceIdTrueTone Boolean          @default(true)
+  imeiLast4      String?
+  specs          Json
+  images         String[]
+  isFeatured     Boolean          @default(false)
+  isActive       Boolean          @default(true)
+  masterDeviceId String?
+  masterDevice   MasterDevice?    @relation(fields: [masterDeviceId], references: [id])
+  orderItems     OrderItem[]
+  variants       ProductVariant[]
+  movements      StockMovement[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+model ProductVariant {
+  id         String  @id @default(cuid())
+  productId  String
+  product    Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  colorName  String
+  colorHex   String
+  storage    String?
+  priceKobo  Int
+  stockCount Int     @default(1)
+  imageUrl   String?
+}
+
+model Order {
+  id               String        @id @default(cuid())
+  orderNumber      String        @unique
+  idempotencyKey   String        @unique
+  userId           String?
+  user             User?         @relation(fields: [userId], references: [id])
+  customerName     String
+  customerPhone    String
+  deliveryState    String
+  deliveryAddress  String
+  deliveryFeeKobo  Int
+  totalAmountKobo  Int
+  paymentMethod    PaymentMethod
+  paymentRef       String?       @unique
+  transferProofUrl String?
+  status           OrderStatus   @default(PENDING_PAYMENT)
+  trackingNote     String?
+  items            OrderItem[]
+  dispute          Dispute?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+}
+
+model OrderItem {
+  id        String  @id @default(cuid())
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id])
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  quantity  Int
+  priceKobo Int
+}
+
+model Dispute {
+  id         String   @id @default(cuid())
+  orderId    String   @unique
+  order      Order    @relation(fields: [orderId], references: [id])
+  reason     String
+  evidence   String[]
+  status     String   @default("OPEN")
+  adminNotes String?
+  createdAt  DateTime @default(now())
+}
+
+model Ticket {
+  id        String        @id @default(cuid())
+  userId    String?
+  user      User?         @relation(fields: [userId], references: [id])
+  guestName String?
+  subject   String
+  status    String        @default("OPEN")
+  messages  ChatMessage[]
+  createdAt DateTime      @default(now())
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id])
+  sender    String
+  body      String
+  createdAt DateTime @default(now())
+}
+
+model SiteSetting {
+  id                 String  @id @default("global")
+  storeName          String  @default("GadgetVault NG")
+  whatsappNumber     String
+  bankName           String
+  accountNumber      String
+  accountName        String
+  deliveryZonesJson  Json
+  usdToNgnRate       Int     @default(1650)
+  announcementBanner String?
+}
+
+model StockMovement {
+  id            String               @id @default(cuid())
+  sourceRefId   String               @unique
+  batchId       String?
+  batch         ReconciliationBatch? @relation(fields: [batchId], references: [id])
+  productId     String
+  product       Product              @relation(fields: [productId], references: [id])
+  type          MovementType
+  qtyDelta      Int
+  unitValueKobo Int
+  cashDiffKobo  Int?
+  swapGroupId   String?
+  note          String?
+  createdAt     DateTime             @default(now())
+
+  @@index([productId, createdAt])
+  @@index([swapGroupId])
+}
+
+model ReconciliationBatch {
+  id              String          @id @default(cuid())
+  weekLabel       String
+  fileHash        String          @unique
+  rawAiExtraction Json
+  status          BatchStatus     @default(PENDING_REVIEW)
+  movements       StockMovement[]
+  createdAt       DateTime        @default(now())
+  committedAt     DateTime?
+}
+
+model ComparisonCache {
+  id          String   @id @default(cuid())
+  pairKey     String   @unique
+  priceHash   String
+  summaryJson Json
+  updatedAt   DateTime @updatedAt
+}

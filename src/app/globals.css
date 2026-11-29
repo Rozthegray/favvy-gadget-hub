@@ -1,26 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --brand-gold: #F5C71A;
+  --brand-gold-light: #FFE047;
+  --brand-gold-dark: #C69214;
+  --brand-black: #0A0A0A;
+  --brand-amber: #D9821E;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+.font-jakarta {
+  font-family: var(--font-jakarta), var(--font-inter), sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+.gold-pill-btn {
+  background: linear-gradient(180deg, #FFE047 0%, #F5C71A 52%, #C69214 100%);
+  color: #0A0A0A;
+  border: 1px solid #C69214;
+  transition: filter 150ms ease, transform 150ms ease;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+.gold-pill-btn:hover {
+  filter: brightness(1.06);
 }
